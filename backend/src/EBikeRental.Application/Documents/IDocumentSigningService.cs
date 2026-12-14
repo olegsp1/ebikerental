@@ -1,0 +1,55 @@
+namespace EBikeRental.Application.Documents;
+
+public interface IDocumentSigningService
+{
+    Task<IReadOnlyList<UserOption>> SearchUsersAsync(
+        string? search,
+        CancellationToken cancellationToken = default);
+
+    Task<SignableDocumentView?> CreateAsync(
+        CreateSignableDocumentCommand command,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stores a document without sending it to the provider yet.
+    /// </summary>
+    Task<SignableDocumentView?> CreateDraftAsync(
+        CreateDraftSignableDocumentCommand command,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces the file of a draft that has not been sent to the provider yet.
+    /// </summary>
+    Task<SignableDocumentView?> ReplaceDraftAsync(
+        Guid documentId,
+        byte[] content,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sends an existing draft to the signing provider.
+    /// </summary>
+    Task<SignableDocumentView?> SubmitAsync(
+        Guid documentId,
+        string? ipAddress,
+        string? userAgent,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes a draft that was never sent to the provider.
+    /// </summary>
+    Task<bool> DeleteDraftAsync(
+        Guid documentId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SignableDocumentView>> GetAllAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<SignableDocumentView?> RefreshAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<DocumentFileContent?> OpenFileAsync(
+        Guid id,
+        bool signed,
+        CancellationToken cancellationToken = default);
+}

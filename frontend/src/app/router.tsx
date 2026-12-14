@@ -1,0 +1,42 @@
+import { createBrowserRouter } from 'react-router-dom'
+import { Layout } from '../components/Layout'
+import { RequireAuth } from '../features/auth/RequireAuth'
+import { AccountPage } from '../pages/AccountPage'
+import { AdminLoginPage } from '../pages/AdminLoginPage'
+import { AdminPage } from '../pages/AdminPage'
+import { BikeDetailPage } from '../pages/BikeDetailPage'
+import { BikesPage } from '../pages/BikesPage'
+import { HomePage } from '../pages/HomePage'
+import { LoginPage } from '../pages/LoginPage'
+import { NotFoundPage } from '../pages/NotFoundPage'
+
+export const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <Layout />,
+    children: [
+      { index: true, element: <HomePage /> },
+      { path: 'bikes', element: <BikesPage /> },
+      { path: 'bikes/:id', element: <BikeDetailPage /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: 'admin/login', element: <AdminLoginPage /> },
+      {
+        path: 'account',
+        element: (
+          <RequireAuth role="customer">
+            <AccountPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'admin',
+        element: (
+          <RequireAuth role="admin" loginPath="/admin/login">
+            <AdminPage />
+          </RequireAuth>
+        ),
+      },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+])

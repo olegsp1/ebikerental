@@ -1,0 +1,30 @@
+@host = http://localhost:5080
+
+GET {{host}}/health
+Accept: application/json
+
+###
+
+GET {{host}}/health/ready
+Accept: application/json
+
+###
+
+GET {{host}}/api/bikes
+Accept: application/json
+
+###
+
+POST {{host}}/api/admin/bikes
+Content-Type: application/json
+
+{
+  "name": "City e-bike",
+  "inventoryNo": "EB-0001",
+  "battery": "48V 15Ah",
+  "maxSpeedKmh": 45,
+  "weeklyPriceKop": 350000,
+  "depositKop": 500000
+}
+
+###

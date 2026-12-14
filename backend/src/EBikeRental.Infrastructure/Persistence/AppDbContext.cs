@@ -1,0 +1,31 @@
+using EBikeRental.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace EBikeRental.Infrastructure.Persistence;
+
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    public DbSet<Bike> Bikes => Set<Bike>();
+    public DbSet<BikePhoto> BikePhotos => Set<BikePhoto>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<AdminAccount> AdminAccounts => Set<AdminAccount>();
+    public DbSet<PhoneLoginCode> PhoneLoginCodes => Set<PhoneLoginCode>();
+    public DbSet<UserVerification> UserVerifications => Set<UserVerification>();
+    public DbSet<UserSensitive> UserSensitives => Set<UserSensitive>();
+    public DbSet<LegalDocument> LegalDocuments => Set<LegalDocument>();
+    public DbSet<UserAcceptance> UserAcceptances => Set<UserAcceptance>();
+    public DbSet<SignableDocument> SignableDocuments => Set<SignableDocument>();
+    public DbSet<DocumentSignature> DocumentSignatures => Set<DocumentSignature>();
+    public DbSet<SigningEvent> SigningEvents => Set<SigningEvent>();
+    public DbSet<Rental> Rentals => Set<Rental>();
+    public DbSet<RentalAct> RentalActs => Set<RentalAct>();
+    public DbSet<Incident> Incidents => Set<Incident>();
+    public DbSet<PaymentMethod> PaymentMethods => Set<PaymentMethod>();
+    public DbSet<Payment> Payments => Set<Payment>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+        base.OnModelCreating(modelBuilder);
+    }
+}

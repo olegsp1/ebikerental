@@ -1,0 +1,598 @@
+using EBikeRental.Application.Abstractions;
+using EBikeRental.Application.Documents;
+using EBikeRental.Application.Rentals;
+using EBikeRental.Domain.Entities;
+using EBikeRental.Domain.Enums;
+using EBikeRental.Infrastructure.Payments;
+
+namespace EBikeRental.UnitTests;
+
+public sealed class RentalDealServiceTests
+{
+    private static readonly DateTimeOffset Now =
+        new(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task CreateAsync_CreatesDraftPaymentAndReservesBike()
+    {
+        var fixture = new Fixture();
+        var result = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Weeks: 2),
+            "127.0.0.1",
+            "unit-test");
+
+        Assert.NotNull(result);
+        Assert.Equal(700_000, result!.AmountKop);
+        Assert.Equal(14, result.Days);
+        Assert.Equal(new DateOnly(2026, 12, 10), result.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 23), result.PeriodEnd);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+        Assert.Equal("draft", result.DocumentStatus);
+        Assert.Equal("pending", result.PaymentStatus);
+        Assert.Equal("https://pay.tbank.test/1", result.PaymentUrl);
+        Assert.StartsWith("data:image/png", result.QrCodeDataUrl);
+
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(350_000, rental.WeeklyPriceKop);
+        Assert.Equal(500_000, rental.DepositKop);
+
+        var payment = Assert.Single(fixture.Rentals.Payments);
+        Assert.Equal(700_000, payment.AmountKop);
+        Assert.Equal(PaymentKind.Weekly, payment.Kind);
+        Assert.Equal("payment-1", payment.ProviderTxId);
+        Assert.Equal(1, fixture.TBank.InitCalls);
+        Assert.Equal(700_000, fixture.TBank.LastAmountKop);
+
+        var draft = Assert.Single(fixture.Documents.Drafts);
+        Assert.Equal(DocumentStatus.Draft, draft.Status);
+        Assert.Equal(DocumentKind.RentalContract, draft.Kind);
+        Assert.Equal(3, fixture.Documents.LastContent!.Length);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsBusyBike()
+    {
+        var fixture = new Fixture();
+        fixture.Rentals.Rentals.Add(new Rental
+        {
+            Id = Guid.NewGuid(),
+            UserId = fixture.User.Id,
+            BikeId = fixture.Bike.Id,
+            Status = RentalStatus.Active
+        });
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreateAsync(
+                new CreateRentalDealCommand(fixture.User.Id, fixture.Bike.Id, null, 1),
+                null,
+                null));
+
+        Assert.Equal("bike_unavailable", exception.Code);
+        Assert.Empty(fixture.Rentals.Payments);
+        Assert.Equal(0, fixture.TBank.InitCalls);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ValidatesWeeks()
+    {
+        var fixture = new Fixture();
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreateAsync(
+                new CreateRentalDealCommand(fixture.User.Id, fixture.Bike.Id, null, 0),
+                null,
+                null));
+
+        Assert.Equal("invalid_period", exception.Code);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_OnConfirmedPayment_KeepsContractDraftForReview()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+        fixture.TBank.State = new TBankPaymentState("payment-1", "CONFIRMED", true, false);
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.NotNull(payment.PaidAt);
+        Assert.Equal(0, fixture.Documents.SubmitCalls);
+        Assert.Equal(DocumentStatus.Draft, rental.ContractDocument.Status);
+        Assert.Equal("draft", result!.DocumentStatus);
+    }
+
+    [Fact]
+    public async Task ConfirmPaymentAsync_MarksPaidWithoutSubmittingContract()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+
+        var result = await fixture.Service.ConfirmPaymentAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.NotNull(payment.PaidAt);
+        Assert.Equal(0, fixture.Documents.SubmitCalls);
+        Assert.Equal(DocumentStatus.Draft, rental.ContractDocument.Status);
+        Assert.Equal("draft", result!.DocumentStatus);
+    }
+
+    [Fact]
+    public async Task SubmitContractAsync_AfterPayment_SubmitsDraft()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+        payment.Status = PaymentStatus.Succeeded;
+        payment.PaidAt = Now;
+
+        var result = await fixture.Service.SubmitContractAsync(
+            rental.Id,
+            "127.0.0.1",
+            "unit-test");
+
+        Assert.NotNull(result);
+        Assert.Equal(1, fixture.Documents.SubmitCalls);
+        Assert.Equal(DocumentStatus.Pending, rental.ContractDocument.Status);
+        Assert.Equal("pending", result!.DocumentStatus);
+    }
+
+    [Fact]
+    public async Task SubmitContractAsync_RejectsUnpaidDeal()
+    {
+        var fixture = new Fixture();
+        var (rental, _) = fixture.AddPendingDeal();
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.SubmitContractAsync(rental.Id, null, null));
+
+        Assert.Equal("payment_not_succeeded", exception.Code);
+        Assert.Equal(409, exception.StatusCode);
+        Assert.Equal(0, fixture.Documents.SubmitCalls);
+        Assert.Equal(DocumentStatus.Draft, rental.ContractDocument.Status);
+    }
+
+    [Fact]
+    public async Task ReplaceContractAsync_ReplacesDraftContent()
+    {
+        var fixture = new Fixture();
+        var (rental, _) = fixture.AddPendingDeal();
+        var content = new byte[] { 9, 8, 7 };
+
+        var result = await fixture.Service.ReplaceContractAsync(rental.Id, content);
+
+        Assert.NotNull(result);
+        Assert.Equal(1, fixture.Documents.ReplaceCalls);
+        Assert.Equal(content, fixture.Documents.LastReplacedContent);
+    }
+
+    [Fact]
+    public async Task ReplaceContractAsync_RejectsSubmittedContract()
+    {
+        var fixture = new Fixture();
+        var (rental, _) = fixture.AddPendingDeal();
+        rental.ContractDocument.Status = DocumentStatus.Pending;
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.ReplaceContractAsync(rental.Id, [1]));
+
+        Assert.Equal("contract_already_submitted", exception.Code);
+        Assert.Equal(409, exception.StatusCode);
+        Assert.Equal(0, fixture.Documents.ReplaceCalls);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_OnFailedPayment_ReleasesBike()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+        fixture.TBank.State = new TBankPaymentState("payment-1", "REJECTED", false, true);
+
+        await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+        Assert.Equal(RentalStatus.Cancelled, rental.Status);
+        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
+        Assert.Equal(0, fixture.Documents.SubmitCalls);
+    }
+
+    [Fact]
+    public async Task CancelAsync_ReleasesBikeAndFailsPayment()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+
+        var result = await fixture.Service.CancelAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(RentalStatus.Cancelled, rental.Status);
+        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+    }
+
+    [Fact]
+    public async Task CancelAsync_RejectsAlreadyPaidDeal()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+        fixture.TBank.State = new TBankPaymentState("payment-1", "CONFIRMED", true, false);
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CancelAsync(rental.Id));
+
+        Assert.Equal("payment_already_succeeded", exception.Code);
+        Assert.Equal(409, exception.StatusCode);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.NotNull(payment.PaidAt);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+    }
+
+    [Fact]
+    public async Task CancelAsync_ProceedsWhenProviderReportsFailure()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+        fixture.TBank.State = new TBankPaymentState("payment-1", "REJECTED", false, true);
+
+        var result = await fixture.Service.CancelAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(RentalStatus.Cancelled, rental.Status);
+        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+    }
+
+    [Fact]
+    public void TBankToken_IsOrderIndependentAndStable()
+    {
+        var first = TBankToken.Compute(
+            new Dictionary<string, object?>
+            {
+                ["Amount"] = 1000,
+                ["OrderId"] = "42",
+                ["TerminalKey"] = "T"
+            },
+            "P");
+
+        var second = TBankToken.Compute(
+            new Dictionary<string, object?>
+            {
+                ["TerminalKey"] = "T",
+                ["OrderId"] = "42",
+                ["Amount"] = 1000
+            },
+            "P");
+
+        Assert.Equal(first, second);
+        Assert.Equal("980f366573bb670e21021482bdd89c50a6a1df33721a8195d118b210219731ca", first);
+    }
+
+    private sealed class Fixture
+    {
+        public Fixture()
+        {
+            User = new User
+            {
+                Id = Guid.NewGuid(),
+                Phone = "+79990000000",
+                FirstName = "Иван",
+                LastName = "Иванов",
+                Status = UserStatus.Active,
+                CreatedAt = Now,
+                UpdatedAt = Now
+            };
+
+            Bike = new Bike
+            {
+                Id = Guid.NewGuid(),
+                Name = "Elberg A-900",
+                InventoryNo = "INV-001",
+                WeeklyPriceKop = 350_000,
+                DepositKop = 500_000,
+                Status = BikeStatus.Available,
+                CreatedAt = Now
+            };
+
+            Rentals.Users.Add(User);
+            Rentals.Bikes.Add(Bike);
+
+            Service = new RentalDealService(
+                Rentals,
+                Documents,
+                new FakeContractGenerator(),
+                new FakeQrCodeGenerator(),
+                TBank,
+                new RentalsOptions
+                {
+                    SettlementRequisites = "Р/с 40817810000000000000, Т-Банк"
+                },
+                new FixedTimeProvider(Now));
+        }
+
+        public User User { get; }
+        public Bike Bike { get; }
+        public FakeRentalRepository Rentals { get; } = new();
+        public FakeDocumentSigningService Documents { get; } = new();
+        public FakeTBankClient TBank { get; } = new();
+        public RentalDealService Service { get; }
+
+        public (Rental Rental, Payment Payment) AddPendingDeal()
+        {
+            var document = Documents.AddDraft(User, "contract.pdf");
+            var rental = new Rental
+            {
+                Id = Guid.NewGuid(),
+                UserId = User.Id,
+                BikeId = Bike.Id,
+                ContractDocumentId = document.Id,
+                ContractDocument = document,
+                WeeklyPriceKop = Bike.WeeklyPriceKop,
+                DepositKop = Bike.DepositKop,
+                StartedAt = Now,
+                Status = RentalStatus.Active,
+                User = User,
+                Bike = Bike
+            };
+
+            var payment = new Payment
+            {
+                Id = Guid.NewGuid(),
+                UserId = User.Id,
+                RentalId = rental.Id,
+                Kind = PaymentKind.Weekly,
+                PeriodStart = new DateOnly(2026, 12, 7),
+                PeriodEnd = new DateOnly(2026, 12, 13),
+                AmountKop = 350_000,
+                Status = PaymentStatus.Pending,
+                ProviderTxId = "payment-1",
+                PaymentUrl = "https://pay.tbank.test/1",
+                CreatedAt = Now
+            };
+
+            Bike.Status = BikeStatus.Rented;
+            Rentals.Rentals.Add(rental);
+            Rentals.Payments.Add(payment);
+
+            return (rental, payment);
+        }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class FakeRentalRepository : IRentalRepository
+    {
+        public List<User> Users { get; } = [];
+        public List<Bike> Bikes { get; } = [];
+        public List<Rental> Rentals { get; } = [];
+        public List<Payment> Payments { get; } = [];
+
+        public Task<User?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Users.FirstOrDefault(user => user.Id == userId));
+
+        public Task<Bike?> GetBikeAsync(Guid bikeId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Bikes.FirstOrDefault(bike => bike.Id == bikeId));
+
+        public Task<bool> HasActiveRentalForBikeAsync(
+            Guid bikeId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Rentals.Any(rental =>
+                rental.BikeId == bikeId && rental.Status == RentalStatus.Active));
+
+        public Task AddRentalAsync(
+            Rental rental,
+            CancellationToken cancellationToken = default)
+        {
+            Rentals.Add(rental);
+            return Task.CompletedTask;
+        }
+
+        public Task AddPaymentAsync(
+            Payment payment,
+            CancellationToken cancellationToken = default)
+        {
+            Payments.Add(payment);
+            return Task.CompletedTask;
+        }
+
+        public Task<Rental?> GetRentalAsync(
+            Guid id,
+            CancellationToken cancellationToken = default)
+        {
+            var rental = Rentals.FirstOrDefault(item => item.Id == id);
+            if (rental is not null)
+            {
+                rental.User = Users.FirstOrDefault(user => user.Id == rental.UserId) ?? rental.User;
+                rental.Bike = Bikes.FirstOrDefault(bike => bike.Id == rental.BikeId) ?? rental.Bike;
+            }
+
+            return Task.FromResult(rental);
+        }
+
+        public Task<IReadOnlyList<Rental>> GetRentalsAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Rental>>(Rentals);
+
+        public Task<IReadOnlyList<Rental>> GetRentalsForUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Rental>>(
+                Rentals.Where(rental => rental.UserId == userId).ToList());
+
+        public Task<Payment?> GetLatestPaymentAsync(
+            Guid rentalId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Payments
+                .Where(payment => payment.RentalId == rentalId)
+                .OrderByDescending(payment => payment.CreatedAt)
+                .FirstOrDefault());
+
+        public Task<IReadOnlyList<Guid>> GetRentalsWithPendingPaymentsAsync(
+            int limit,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>(Payments
+                .Where(payment =>
+                    payment.Status == PaymentStatus.Pending &&
+                    payment.ProviderTxId != null)
+                .Select(payment => payment.RentalId)
+                .Distinct()
+                .Take(limit)
+                .ToList());
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+    }
+
+    private sealed class FakeDocumentSigningService : IDocumentSigningService
+    {
+        public List<SignableDocument> Drafts { get; } = [];
+        public byte[]? LastContent { get; private set; }
+        public byte[]? LastReplacedContent { get; private set; }
+        public int ReplaceCalls { get; private set; }
+        public int SubmitCalls { get; private set; }
+
+        public SignableDocument AddDraft(User user, string fileName)
+        {
+            var document = new SignableDocument
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                User = user,
+                Kind = DocumentKind.RentalContract,
+                FileKey = fileName,
+                ContentHash = new string('a', 64),
+                Provider = "podpislon",
+                Status = DocumentStatus.Draft,
+                CreatedAt = Now
+            };
+
+            Drafts.Add(document);
+            return document;
+        }
+
+        public Task<IReadOnlyList<UserOption>> SearchUsersAsync(
+            string? search,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<UserOption>>([]);
+
+        public Task<SignableDocumentView?> CreateAsync(
+            CreateSignableDocumentCommand command,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<SignableDocumentView?>(null);
+
+        public Task<SignableDocumentView?> CreateDraftAsync(
+            CreateDraftSignableDocumentCommand command,
+            CancellationToken cancellationToken = default)
+        {
+            LastContent = command.Content;
+            var document = new SignableDocument
+            {
+                Id = Guid.NewGuid(),
+                UserId = command.UserId,
+                Kind = command.Kind,
+                FileKey = command.FileName,
+                ContentHash = new string('a', 64),
+                Provider = "podpislon",
+                Status = DocumentStatus.Draft,
+                CreatedAt = Now
+            };
+
+            Drafts.Add(document);
+            return Task.FromResult<SignableDocumentView?>(
+                new SignableDocumentView(document, null, false));
+        }
+
+        public Task<SignableDocumentView?> ReplaceDraftAsync(
+            Guid documentId,
+            byte[] content,
+            CancellationToken cancellationToken = default)
+        {
+            ReplaceCalls++;
+            LastReplacedContent = content;
+            var document = Drafts.First(item => item.Id == documentId);
+            document.ContentHash = new string('b', 64);
+            return Task.FromResult<SignableDocumentView?>(
+                new SignableDocumentView(document, document.User, false));
+        }
+
+        public Task<SignableDocumentView?> SubmitAsync(
+            Guid documentId,
+            string? ipAddress,
+            string? userAgent,
+            CancellationToken cancellationToken = default)
+        {
+            SubmitCalls++;
+            var document = Drafts.First(item => item.Id == documentId);
+            document.Status = DocumentStatus.Pending;
+            document.ExternalDocId = "external-1";
+            return Task.FromResult<SignableDocumentView?>(
+                new SignableDocumentView(document, null, false));
+        }
+
+        public Task<bool> DeleteDraftAsync(
+            Guid documentId,
+            CancellationToken cancellationToken = default)
+        {
+            var document = Drafts.FirstOrDefault(item => item.Id == documentId);
+            return Task.FromResult(document is not null && Drafts.Remove(document));
+        }
+
+        public Task<IReadOnlyList<SignableDocumentView>> GetAllAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<SignableDocumentView>>([]);
+
+        public Task<SignableDocumentView?> RefreshAsync(
+            Guid id,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<SignableDocumentView?>(null);
+
+        public Task<DocumentFileContent?> OpenFileAsync(
+            Guid id,
+            bool signed,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<DocumentFileContent?>(null);
+    }
+
+    private sealed class FakeContractGenerator : IContractDocumentGenerator
+    {
+        public byte[] Render(ContractDocumentData data) => [1, 2, 3];
+    }
+
+    private sealed class FakeQrCodeGenerator : IQrCodeGenerator
+    {
+        public string CreatePngDataUrl(string content) => "data:image/png;base64,AAA";
+    }
+
+    private sealed class FakeTBankClient : ITBankClient
+    {
+        public int InitCalls { get; private set; }
+        public int LastAmountKop { get; private set; }
+        public TBankPaymentState? State { get; set; }
+
+        public Task<TBankPaymentSession> InitAsync(
+            TBankInitRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            InitCalls++;
+            LastAmountKop = request.AmountKop;
+            return Task.FromResult(new TBankPaymentSession(
+                $"payment-{InitCalls}",
+                "https://pay.tbank.test/1",
+                "NEW"));
+        }
+
+        public Task<TBankPaymentState?> GetStateAsync(
+            string paymentId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(State);
+    }
+}

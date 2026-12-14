@@ -1,0 +1,175 @@
+# AGENTS.md
+
+## Repository layout
+
+- `backend/EBikeRental.sln` — .NET 10 solution with a layered dependency direction:
+  `Domain` (no project refs) <- `Application` <- `Infrastructure` <- `Api`.
+- `backend/src/EBikeRental.Infrastructure/Persistence/Configurations` maps the existing
+  `bd.sql` schema with EF Core + Npgsql. `Api` exposes minimal API endpoints.
+- `frontend/` — React 19 + Vite 9 + TypeScript. Router: `src/app/router.tsx`;
+  HTTP wrapper: `src/api/client.ts`; domain UI: `src/features`; screens: `src/pages`.
+- `bd.sql` — schema source of truth. `docker-compose.yml` mounts it into PostgreSQL
+  init scripts, so it runs only when the Docker volume is first created.
+  `db/migrations/` contains separate SQL for already initialized databases.
+- `Directory.Build.props` / `global.json` — .NET 10 SDK, nullable and implicit usings.
+
+## Commands
+
+- Start local PostgreSQL: `docker compose up -d postgres`
+  (Docker publishes PostgreSQL on host port `5433`; the API dev connection string
+  in `appsettings.Development.json` uses the same port.)
+- Reset DB and re-apply schema: `docker compose down -v` then `docker compose up -d postgres`
+- Apply auth migration to an existing DB:
+  `Get-Content -Raw db/migrations/20261203_add_auth.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply payment-link migration to an existing DB:
+  `Get-Content -Raw db/migrations/20261207_add_payment_links.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply product-card field migration to an existing DB:
+  `Get-Content -Raw db/migrations/20261214_add_bike_offer_fields.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Run API: `dotnet run --project backend/src/EBikeRental.Api`
+  - HTTP: `http://localhost:5080`
+  - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
+- Build / test backend: `dotnet build backend/EBikeRental.sln`,
+  `dotnet test backend/EBikeRental.sln`
+- Run frontend: `cd frontend`, `npm install`, `npm run dev` (`http://localhost:5173`;
+  Vite proxies `/api` and `/health` to `:5080`)
+- Verify frontend: `npm run lint` (oxlint), `npm run build` (`tsc -b && vite build`),
+  or `npm run typecheck` for types only. No frontend test runner is configured yet.
+
+## Backend conventions
+
+- Preserve the dependency direction above; do not make `Domain`/`Application` reference
+  EF Core, ASP.NET Core, or Infrastructure.
+- EF mappings live in `Persistence/Configurations`. Enum properties use
+  `SnakeCaseEnumConverter<T>` so stored values match the lowercase/snake_case `CHECK`
+  constraints in `bd.sql`. Use it for every new enum-backed column.
+- `bd.sql` is a bootstrap script, not a migration. On an initialized database add a
+  separate SQL migration; do not make `bd.sql` re-runnable or edit applied schema in place.
+- Money is integer kopecks (`*_kop`). Convert to rubles only in the API/UI display layer.
+- `GET /api/bikes` returns only `available` bikes. `/api/admin/*` requires the `admin`
+  JWT policy; keep it protected.
+- Development configuration: when `ASPNETCORE_ENVIRONMENT=Development` the API loads a
+  repo-root `.env` (`Infrastructure/Configuration/DotEnv.cs`). Real environment variables
+  win and empty values are ignored, so `Auth__Jwt__SigningKey=` cannot blank the dev key.
+  Use `.env` for local secrets such as `Podpislon__ApiKey`; never commit it.
+- Bike photo metadata lives in `bike_photos`; binary files go through `IPhotoStorage`
+  (`LocalPhotoStorage` in Infrastructure). Configure the root with
+  `Storage:Photos:RootPath`. Public photos are served by
+  `GET /api/bikes/{bikeId}/photos/{photoId}`; admin upload/delete use
+  `POST /api/admin/bikes/{bikeId}/photos` and
+  `DELETE /api/admin/bikes/{bikeId}/photos/{photoId}`. `BikeResponse.photos` is ordered by
+  `sortOrder`, and the first item is the catalog cover.
+- Product cards publish acquiring-application data: `bikes.description`,
+  `country_of_origin`, `warranty_info`, `service_life`, `safety_rules` are edited in the
+  admin bike form and rendered on `/bikes/:id`. Seller requisites, contacts and purchase
+  terms come from `ShopOptions` (`Shop:*` configuration) through the public
+  `GET /api/shop`; do not hardcode them in the UI.
+- Authentication lives in `Application/Auth` (use cases and boundaries) and
+  `Infrastructure/Auth` (JWT, PBKDF2, test SMS code). Customer access tokens use role
+  `customer`; admin tokens use role `admin` plus claim `admin_role` (`admin` = main
+  administrator, `manager` = rental deals and documents). Bike mutations, photo uploads
+  and `/api/admin/admins` require the `super_admin` policy; rental deals, reading
+  `/api/admin/bikes`, and document endpoints accept any admin. There is no public admin
+  registration: the main admin (`admin`) creates managers through
+  `POST /api/admin/admins`; on an empty database the main admin is created once at
+  startup from `Auth:BootstrapAdmin` (opt-in, never overwrites).
+  Admin login is the standalone `/admin/login` frontend route, intentionally unlinked
+  from navigation. Registration tokens have `token_use=phone_registration` and must
+  never be accepted as access tokens.
+- Development uses a fixed SMS code from `Auth:Phone:TestCode` (`1234`) and exposes it
+  only when `Auth:Phone:ExposeTestCode=true`. Replace `ISmsSender`/`ILoginCodeGenerator`
+  with a real provider before production. Never log plain codes or phone numbers.
+- Admin passwords are PBKDF2-SHA256 hashes. JWT signing key comes from
+  `Auth:Jwt:SigningKey` (at least 32 bytes); do not commit production keys.
+- Podpislon is an external PEP provider: `IPodpislonClient` in Application is the
+  boundary, `PodpislonClient` in Infrastructure talks to
+  `https://podpislon.ru/integration` using `X-Api-Key`, and `PodpislonOptions` holds
+  configuration (`BaseUrl`, `ApiKey`, `TimeoutSeconds`). There are no local OTP tables for
+  signing; login codes use `phone_login_codes` and are stored as hashes. Persist provider
+  IDs, hashes, signed file keys, and proof payloads.
+- Admin document signing lives in `Application/Documents` and
+  `Api/Endpoints/DocumentEndpoints.cs`. `POST /api/admin/documents` accepts multipart
+  `file` (PDF) + `userId` + `kind`, sends the file to Podpislon, and stores a
+  `signable_documents` row. `POST /api/admin/documents/{id}/refresh` polls the provider,
+  saves the signed PDF through `IDocumentStorage`, and writes `document_signatures` plus
+  `signing_events` once the status becomes signed. Original and signed PDFs are served by
+  `GET /api/admin/documents/{id}/file` and `.../file?signed=true`.
+- Document files use `Storage:Documents:RootPath` (`uploads/documents` in development),
+  separate from bike photos. Legal template/acceptance rows are auto-created on first use
+  because `signable_documents.template_id` and
+  `document_signatures.pep_agreement_acceptance_id` are `NOT NULL`.
+- Sensitive data: `user_sensitive.passport_enc` is encrypted by the application. Never add
+  plaintext passport columns or log PII. User deletion is pseudonymization; preserve
+  signed documents/signatures and honor `retention_until` plus contract + 3 years.
+- Rental deals live in `Application/Rentals` (`RentalDealService`, `IRentalRepository`,
+  `ITBankClient`, `IQrCodeGenerator`, `IContractDocumentGenerator`) and
+  `Api/Endpoints/RentalEndpoints.cs`. `POST /api/admin/rental-deals` reserves an
+  `available` bike, creates the draft contract first (FK is `NOT NULL`), then the pending
+  payment and T-Bank `Init`. `refresh`/the background poller use `GetState`; a paid deal
+  keeps the contract in `draft` so an admin can review it (the UI shows «оплачено,
+  ожидает проверки»), replace the PDF via `PUT .../{id}/contract`, and only then send it
+  to Podpislon with `POST .../{id}/submit`. `/api/admin/rental-deals` accepts any admin
+  (main administrator or `manager`); `/api/account/rental-deals` is `customer` and
+  mirrors the link + QR. `cancel` is allowed only before payment: it re-checks `GetState`
+  and returns `409` when the payment is already confirmed (refunds are not implemented).
+- T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
+  Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
+  terminal password. `TBank:SandboxEmulator=true` is Development-only and never confirms
+  a payment; the dev-only `POST .../{id}/confirm` simulates success for local testing.
+  Payment status is polled, not webhook-driven.
+- Contract rendering: `ContractDocumentGenerator` overlays values onto
+  `Documents/Договор проката велосипеда — шаблон.pdf` using PDFsharp (pinned 6.2.0; 6.5.0
+  throws a license exception) and the `contract-layout.json` slot map. Tokens may close
+  with `}}` or a single `}`. Passport placeholders are filled with dashes because no
+  passport data is collected. Settlement requisites come from `Rentals:SettlementRequisites`.
+  Keep money in kopecks until the display layer.
+
+## Frontend conventions
+
+- Call the API through `src/api/client.ts`; `VITE_API_URL` defaults to `/api`, and the Vite
+  dev proxy handles it. Do not hardcode `localhost:5080` in components.
+- Keep amounts in kopecks in data/types; format rubles only when rendering.
+- Add routes in `src/app/router.tsx`, screens in `src/pages`, reusable domain components
+  in `src/features/<feature>`. Bike cards use `photos[0]` as the cover and link to the
+  detail route `/bikes/:id`; the detail page shows the gallery, all specifications, the
+  acquiring product-card fields and the seller/terms block
+  `src/features/shop/ShopInfoPanel.tsx`.
+- TypeScript uses `verbatimModuleSyntax`: use `import type` for type-only imports.
+  Linting is oxlint, not ESLint.
+- Auth state lives in `src/features/auth`; tokens are attached by `src/api/client.ts`
+  and persisted in `localStorage` under `ebikerental.auth.session`. Protect routes with
+  `RequireAuth`; do not read tokens directly in components.
+- Admin document signing is rendered by `src/features/documents/AdminDocumentsSection.tsx`
+  inside the admin page. It searches existing users, uploads a PDF, sends it to Podpislon,
+  refreshes the status, and downloads original/signed files through authenticated blob
+  requests. `AdminAdminsSection.tsx` (main admin only) lists admins and creates
+  document-only managers.
+- Rental deals are rendered by `src/features/rentals/AdminRentalDealsSection.tsx`
+  (available to every admin, including `manager`) and `AccountRentalsSection.tsx` in the
+  customer account. Both use `src/api/rentals.ts` and `RentalDeal` from
+  `src/types/rental.ts`; the shared payment link + QR block is `RentalPaymentPanel.tsx`.
+
+## Database invariants worth remembering
+
+- `bd.sql` is not idempotent; apply once with `psql -d <database> -f bd.sql` or via the
+  Docker first-init mount.
+- Most PKs are UUIDs from `gen_random_uuid()`; `signing_events` uses `bigserial`.
+  Timestamps are `timestamptz`; payment periods/due dates are `date`.
+- `bikes.weekly_price_kop` is snapshotted into `rentals.weekly_price_kop`; existing
+  rentals must not follow later bike price changes.
+- `bike_photos` rows cascade-delete with their bike; `sort_order` controls gallery order
+  (uploaded photos get the next value). The actual files are outside PostgreSQL and are
+  not covered by DB backups.
+- One active rental per bike is enforced by `uq_active_rental_bike`.
+- `rentals.contract_document_id` is `NOT NULL`: create the `signable_documents` row first.
+- `payments.rental_id` and `payments.user_id` are `NOT NULL`; create the rental before the
+  payment. `payments.payment_url` stores the acquiring link, `paid_at` the confirmation
+  time. `payments.kind` only allows `weekly`, `deposit_hold`, `deposit_release`, `refund`,
+  `penalty`; the first deal payment is `weekly` for `weekly_price_kop × weeks`.
+- Bikes are reserved by setting `bikes.status='rented'`; cancel/failed payment returns
+  them to `available` and sets `ended_at` on the rental.
+- `signable_documents.file_key`/`content_hash` become immutable after `draft`;
+  `document_signatures` and `signing_events` are append-only triggers.
+- `admin_accounts.login` is stored lowercase and unique; `password_hash` is PBKDF2.
+  `phone_login_codes` stores only the code hash, attempts, expiry, and consumption time.
+- The schema intentionally omits geotracks, tariffs, service-request tables, and PII
+  access logs. Do not add them without an explicit request.

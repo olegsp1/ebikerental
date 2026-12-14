@@ -1,0 +1,291 @@
+-- Схема БД: аренда электровелосипедов физлицам, еженедельная оплата, ПЭП через внешний сервис СМС-подписи (PostgreSQL)
+-- Без геотреков, без тарифов, без служебных таблиц запросов и журнала доступа к ПДн.
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ============ Пользователи ============
+CREATE TABLE users (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone           varchar(20)  NOT NULL UNIQUE,
+    email           varchar(255) UNIQUE,
+    last_name       varchar(100) NOT NULL,
+    first_name      varchar(100) NOT NULL,
+    middle_name     varchar(100),
+    birth_date      date NOT NULL,
+    status          varchar(20) NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active','blocked','deleted')),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    deleted_at      timestamptz
+);
+
+-- ============ Аутентификация ============
+-- Администраторы входят по логину и паролю; пароль хранится только как PBKDF2-хэш.
+CREATE TABLE admin_accounts (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    login           varchar(64) NOT NULL UNIQUE CHECK (login = lower(login)),
+    password_hash   varchar(255) NOT NULL,
+    role            varchar(20) NOT NULL DEFAULT 'admin'
+                    CHECK (role IN ('admin','manager')),
+    status          varchar(20) NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active','blocked')),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    last_login_at   timestamptz
+);
+
+-- Одноразовые коды входа клиента по телефону. Хранится только SHA-256 хэш,
+-- сам код отправляет внешний SMS-провайдер (сейчас — тестовый генератор).
+CREATE TABLE phone_login_codes (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone           varchar(20) NOT NULL,
+    code_hash       char(64) NOT NULL,
+    attempts        smallint NOT NULL DEFAULT 0,
+    expires_at      timestamptz NOT NULL,
+    consumed_at     timestamptz,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_phone_login_codes_phone ON phone_login_codes(phone, created_at DESC);
+
+-- Верификация личности: храним факт, а не копии документов
+CREATE TABLE user_verifications (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id         uuid NOT NULL REFERENCES users(id),
+    provider        varchar(30) NOT NULL,                   -- 'gosuslugi','manual'
+    external_id     varchar(100),
+    verified_at     timestamptz NOT NULL,
+    expires_at      timestamptz,
+    UNIQUE (user_id, provider)
+);
+
+-- Паспортные данные для договора (шифровать на уровне приложения)
+CREATE TABLE user_sensitive (
+    user_id             uuid PRIMARY KEY REFERENCES users(id),
+    passport_enc        bytea,
+    document_scan_key   varchar(255),
+    retention_until     date NOT NULL
+);
+
+-- ============ Документы и согласия ============
+CREATE TABLE legal_documents (                               -- шаблоны и версии
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    doc_type        varchar(30) NOT NULL
+                    CHECK (doc_type IN ('offer','rules','privacy_policy','pd_consent',
+                                        'marketing_consent','pep_agreement')),
+    version         varchar(20) NOT NULL,
+    content_hash    char(64) NOT NULL,
+    published_at    timestamptz NOT NULL,
+    UNIQUE (doc_type, version)
+);
+
+CREATE TABLE user_acceptances (                              -- галочки: ПДн, реклама, соглашение о ПЭП
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id         uuid NOT NULL REFERENCES users(id),
+    document_id     uuid NOT NULL REFERENCES legal_documents(id),
+    accepted_at     timestamptz NOT NULL DEFAULT now(),
+    ip_address      inet,
+    user_agent      text,
+    revoked_at      timestamptz
+);
+
+-- ============ Транспорт ============
+CREATE TABLE bikes (
+    id                          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name                        varchar(100) NOT NULL,        -- модель / название
+    inventory_no                varchar(50) NOT NULL UNIQUE,
+    serial_no                   varchar(100),
+
+    -- характеристики
+    wheel_size_in               numeric(4,1),                 -- размер колёс, дюймы
+    brakes                      varchar(100),                 -- тормоза
+    drive                       varchar(100),                 -- привод
+    max_speed_kmh               smallint,                     -- максимальная скорость
+    battery                     varchar(100),                 -- батарея (напр. "48V 15Ah")
+    battery_cells               varchar(100),                 -- элементы батареи
+    full_charge_hours           numeric(4,1),                 -- время полной зарядки
+    range_two_batteries_km      smallint,                     -- пробег на 2 АКБ
+    weight_without_battery_kg   numeric(5,1),                 -- вес без батареи
+    weight_with_battery_kg      numeric(5,1),                 -- вес с батареей
+    max_load_kg                 smallint,                     -- максимальная нагрузка
+    ingress_protection          varchar(20),                  -- защита от влаги и пыли (IP54...)
+    stand_type                  varchar(50),                  -- тип подножки
+
+    -- карточка товара для заявки на терминал (эквайринг)
+    description                 text,                         -- подробное описание и потребительские свойства
+    country_of_origin           varchar(100),                 -- страна-производитель
+    warranty_info               varchar(200),                 -- гарантийный срок и условия
+    service_life                varchar(100),                 -- срок службы
+    safety_rules                text,                         -- правила безопасного использования
+
+    -- коммерческие условия
+    weekly_price_kop            int NOT NULL CHECK (weekly_price_kop > 0),
+    deposit_kop                 int NOT NULL DEFAULT 0,       -- уберите, если залога нет
+
+    status                      varchar(20) NOT NULL DEFAULT 'available'
+                                CHECK (status IN ('available','rented','service','lost','retired')),
+    created_at                  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE bike_photos (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    bike_id         uuid NOT NULL REFERENCES bikes(id) ON DELETE CASCADE,
+    file_key        varchar(255) NOT NULL,                    -- файл в локальном хранилище
+    content_type    varchar(100) NOT NULL,                    -- image/jpeg, image/png, ...
+    sort_order      smallint NOT NULL DEFAULT 0,              -- порядок в галерее
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX ix_bike_photos_bike_sort ON bike_photos (bike_id, sort_order);
+
+-- ============ Электронные документы и подпись ============
+CREATE TABLE signable_documents (                            -- конкретный документ клиента
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id         uuid NOT NULL REFERENCES users(id),
+    template_id     uuid NOT NULL REFERENCES legal_documents(id),
+    kind            varchar(30) NOT NULL
+                    CHECK (kind IN ('rental_contract','handover_act','return_act',
+                                    'additional_agreement')),
+    file_key        varchar(255) NOT NULL,                    -- исходный PDF в вашем хранилище
+    content_hash    char(64) NOT NULL,                        -- SHA-256 исходного PDF
+    provider        varchar(30) NOT NULL DEFAULT 'podpislon', -- сервис подписания
+    external_doc_id varchar(100),                             -- ID документа в сервисе
+    status          varchar(20) NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('draft','pending','signed','expired','cancelled')),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    expires_at      timestamptz,
+    signed_at       timestamptz
+);
+CREATE INDEX idx_signdocs_user ON signable_documents(user_id, created_at DESC);
+
+-- СМС отправляет и проверяет внешний сервис (Подпислон), поэтому своих таблиц
+-- с кодами нет: храним ссылки на сервис и копии доказательств подписания.
+CREATE TABLE document_signatures (
+    id                      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    document_id             uuid NOT NULL UNIQUE REFERENCES signable_documents(id), -- одна подпись клиента
+    user_id                 uuid NOT NULL REFERENCES users(id),
+    signature_type          varchar(10) NOT NULL DEFAULT 'pep' CHECK (signature_type = 'pep'),
+    pep_agreement_acceptance_id uuid NOT NULL REFERENCES user_acceptances(id), -- соглашение о ПЭП
+    phone_at_signing        varchar(20) NOT NULL,             -- номер, на который пришёл код
+    signed_at               timestamptz NOT NULL,             -- время подписи по данным сервиса
+    original_hash           char(64) NOT NULL,                -- SHA-256 файла, отправленного на подпись
+    signed_hash             char(64) NOT NULL,                -- SHA-256 подписанного файла от сервиса
+    signed_file_key         varchar(255) NOT NULL,            -- ваша копия подписанного PDF
+    protocol_file_key       varchar(255),                     -- протокол/выписка о подписании от сервиса
+    provider_proof          jsonb,                            -- ответ API: СМС, IP, время и т.д.
+    ip_address              inet,
+    user_agent              text,
+    created_at              timestamptz NOT NULL DEFAULT now()
+);
+
+-- Журнал подписания: доказательство в споре. Уберите, если не нужен
+CREATE TABLE signing_events (
+    id              bigserial PRIMARY KEY,
+    document_id     uuid NOT NULL REFERENCES signable_documents(id),
+    event           varchar(30) NOT NULL,                     -- created, sent, viewed, confirmed, signed, expired
+    ip_address      inet,
+    details         jsonb,
+    at              timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_signevents_doc ON signing_events(document_id, at);
+
+-- ============ Аренда ============
+CREATE TABLE rentals (
+    id                      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id                 uuid NOT NULL REFERENCES users(id),
+    bike_id                 uuid NOT NULL REFERENCES bikes(id),
+    contract_document_id    uuid NOT NULL REFERENCES signable_documents(id),
+    weekly_price_kop        int NOT NULL,                     -- цена, зафиксированная в договоре
+    deposit_kop             int NOT NULL DEFAULT 0,
+    started_at              timestamptz NOT NULL DEFAULT now(),
+    next_payment_due        date,                             -- следующий еженедельный платёж
+    ended_at                timestamptz,
+    status                  varchar(20) NOT NULL DEFAULT 'active'
+                            CHECK (status IN ('active','finished','cancelled','disputed'))
+);
+CREATE INDEX idx_rentals_user ON rentals(user_id, started_at DESC);
+CREATE INDEX idx_rentals_due  ON rentals(next_payment_due) WHERE status = 'active';
+CREATE UNIQUE INDEX uq_active_rental_bike ON rentals(bike_id) WHERE status = 'active';
+
+CREATE TABLE rental_acts (                                    -- акты передачи и возврата
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    rental_id       uuid NOT NULL REFERENCES rentals(id),
+    act_type        varchar(10) NOT NULL CHECK (act_type IN ('handover','return')),
+    document_id     uuid REFERENCES signable_documents(id),
+    checklist       jsonb,
+    photo_keys      text[],
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE incidents (                                      -- повреждения, штрафы
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    rental_id       uuid NOT NULL REFERENCES rentals(id),
+    kind            varchar(30) NOT NULL,                     -- 'damage','loss','late_return'
+    description     text,
+    penalty_kop     int NOT NULL DEFAULT 0,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+-- ============ Платежи ============
+CREATE TABLE payment_methods (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id         uuid NOT NULL REFERENCES users(id),
+    provider        varchar(30) NOT NULL,
+    token           varchar(255) NOT NULL,                    -- токен провайдера, не номер карты
+    card_mask       varchar(19),
+    card_brand      varchar(20),
+    is_default      boolean NOT NULL DEFAULT false,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE payments (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id         uuid NOT NULL REFERENCES users(id),
+    rental_id       uuid NOT NULL REFERENCES rentals(id),
+    method_id       uuid REFERENCES payment_methods(id),
+    kind            varchar(20) NOT NULL
+                    CHECK (kind IN ('weekly','deposit_hold','deposit_release','refund','penalty')),
+    period_start    date,                                     -- за какую неделю платёж
+    period_end      date,
+    amount_kop      int NOT NULL,
+    status          varchar(20) NOT NULL
+                    CHECK (status IN ('pending','succeeded','failed')),
+    provider_tx_id  varchar(100),                             -- PaymentId в T-Bank
+    payment_url     text,                                     -- ссылка на оплату / QR
+    paid_at         timestamptz,
+    receipt_url     text,                                     -- чек по 54-ФЗ
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_payments_rental ON payments(rental_id, period_start);
+CREATE INDEX idx_payments_user   ON payments(user_id, created_at DESC);
+CREATE INDEX idx_payments_pending ON payments(created_at) WHERE status = 'pending';
+
+-- ============ Защита от правок доказательств ============
+CREATE OR REPLACE FUNCTION forbid_signed_doc_change() RETURNS trigger AS $$
+BEGIN
+    IF OLD.status <> 'draft'
+       AND (NEW.file_key <> OLD.file_key OR NEW.content_hash <> OLD.content_hash) THEN
+        RAISE EXCEPTION 'Документ уже отправлен на подпись, менять содержимое нельзя';
+    END IF;
+    RETURN NEW;
+END $$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_signdocs_immutable
+    BEFORE UPDATE ON signable_documents
+    FOR EACH ROW EXECUTE FUNCTION forbid_signed_doc_change();
+
+CREATE OR REPLACE FUNCTION forbid_append_only_change() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'Таблица только для добавления записей';
+END $$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_signatures_append_only
+    BEFORE UPDATE OR DELETE ON document_signatures
+    FOR EACH ROW EXECUTE FUNCTION forbid_append_only_change();
+
+CREATE TRIGGER trg_signevents_append_only
+    BEFORE UPDATE OR DELETE ON signing_events
+    FOR EACH ROW EXECUTE FUNCTION forbid_append_only_change();
+
+-- Сроки хранения (ориентиры, уточните у юриста):
+-- user_sensitive: по retention_until; договор, акты, подписи, журнал, платежи: срок договора + 3 года
+-- при удалении пользователя обезличивайте users, а подписанные документы и подписи не удаляйте

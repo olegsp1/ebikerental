@@ -1,0 +1,64 @@
+using EBikeRental.Application.Bikes;
+using EBikeRental.Domain.Enums;
+
+namespace EBikeRental.Api.Contracts;
+
+public sealed record CreateBikeRequest(
+    string Name,
+    string InventoryNo,
+    string? SerialNo,
+    decimal? WheelSizeIn,
+    string? Brakes,
+    string? Drive,
+    short? MaxSpeedKmh,
+    string? Battery,
+    string? BatteryCells,
+    decimal? FullChargeHours,
+    short? RangeTwoBatteriesKm,
+    decimal? WeightWithoutBatteryKg,
+    decimal? WeightWithBatteryKg,
+    short? MaxLoadKg,
+    string? IngressProtection,
+    string? StandType,
+    string? Description,
+    string? CountryOfOrigin,
+    string? WarrantyInfo,
+    string? ServiceLife,
+    string? SafetyRules,
+    int WeeklyPriceKop,
+    int DepositKop,
+    string? Status)
+{
+    public CreateBikeCommand ToCommand() => new()
+    {
+        Name = Name,
+        InventoryNo = InventoryNo,
+        SerialNo = SerialNo,
+        WheelSizeIn = WheelSizeIn,
+        Brakes = Brakes,
+        Drive = Drive,
+        MaxSpeedKmh = MaxSpeedKmh,
+        Battery = Battery,
+        BatteryCells = BatteryCells,
+        FullChargeHours = FullChargeHours,
+        RangeTwoBatteriesKm = RangeTwoBatteriesKm,
+        WeightWithoutBatteryKg = WeightWithoutBatteryKg,
+        WeightWithBatteryKg = WeightWithBatteryKg,
+        MaxLoadKg = MaxLoadKg,
+        IngressProtection = IngressProtection,
+        StandType = StandType,
+        Description = Description,
+        CountryOfOrigin = CountryOfOrigin,
+        WarrantyInfo = WarrantyInfo,
+        ServiceLife = ServiceLife,
+        SafetyRules = SafetyRules,
+        WeeklyPriceKop = WeeklyPriceKop,
+        DepositKop = DepositKop,
+        Status = ParseStatus(Status)
+    };
+
+    private static BikeStatus ParseStatus(string? value)
+        => Enum.TryParse<BikeStatus>(value, ignoreCase: true, out var status) && Enum.IsDefined(status)
+            ? status
+            : BikeStatus.Available;
+}

@@ -1,0 +1,210 @@
+using EBikeRental.Api.Contracts;
+using EBikeRental.Application.Bikes;
+using EBikeRental.Domain.Enums;
+
+namespace EBikeRental.Api.Endpoints;
+
+public static class BikeEndpoints
+{
+    private const long MaxPhotoBytes = 10 * 1024 * 1024;
+
+    private static readonly string[] AllowedPhotoContentTypes =
+    [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "image/avif"
+    ];
+
+    public static IEndpointRouteBuilder MapBikeEndpoints(this IEndpointRouteBuilder app)
+    {
+        var publicGroup = app.MapGroup("/api/bikes").WithTags("Bikes");
+
+        publicGroup.MapGet("/", async (IBikeCatalogService service, CancellationToken cancellationToken) =>
+        {
+            var bikes = await service.GetAvailableAsync(cancellationToken);
+            return Results.Ok(bikes.Select(BikeResponse.FromEntity));
+        })
+        .WithName("GetAvailableBikes")
+        .Produces<IEnumerable<BikeResponse>>();
+
+        publicGroup.MapGet("/{id:guid}", async (
+            Guid id,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            var bike = await service.GetByIdAsync(id, cancellationToken);
+            return bike is null
+                ? Results.NotFound()
+                : Results.Ok(BikeResponse.FromEntity(bike));
+        })
+        .WithName("GetBikeById")
+        .Produces<BikeResponse>()
+        .Produces(StatusCodes.Status404NotFound);
+
+        publicGroup.MapGet("/{bikeId:guid}/photos/{photoId:guid}", async (
+            Guid bikeId,
+            Guid photoId,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            var content = await service.OpenPhotoAsync(bikeId, photoId, cancellationToken);
+            return content is null
+                ? Results.NotFound()
+                : Results.File(content.Content, content.ContentType);
+        })
+        .WithName("GetBikePhoto")
+        .Produces(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound);
+
+        // Every administrator may read the full bike list (managers need it to
+        // create rental deals); changing the fleet stays with the main admin.
+        var adminGroup = app.MapGroup("/api/admin/bikes")
+            .RequireAuthorization("admin")
+            .WithTags("Admin: bikes");
+
+        adminGroup.MapGet("/", async (IBikeCatalogService service, CancellationToken cancellationToken) =>
+        {
+            var bikes = await service.GetAllAsync(cancellationToken);
+            return Results.Ok(bikes.Select(BikeResponse.FromEntity));
+        })
+        .WithName("GetAllBikes");
+
+        adminGroup.MapPost("/", async (
+            CreateBikeRequest request,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            var errors = Validate(request);
+            if (errors.Count > 0)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            var bike = await service.CreateAsync(request.ToCommand(), cancellationToken);
+            return Results.Created($"/api/bikes/{bike.Id}", BikeResponse.FromEntity(bike));
+        })
+        .RequireAuthorization("super_admin")
+        .WithName("CreateBike")
+        .Produces<BikeResponse>(StatusCodes.Status201Created)
+        .ProducesValidationProblem();
+
+        adminGroup.MapPut("/{id:guid}", async (
+            Guid id,
+            CreateBikeRequest request,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            var errors = Validate(request);
+            if (errors.Count > 0)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            var bike = await service.UpdateAsync(id, request.ToCommand(), cancellationToken);
+            return bike is null
+                ? Results.NotFound()
+                : Results.Ok(BikeResponse.FromEntity(bike));
+        })
+        .RequireAuthorization("super_admin")
+        .WithName("UpdateBike")
+        .Produces<BikeResponse>()
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesValidationProblem();
+
+        adminGroup.MapPost("/{id:guid}/photos", async (
+            Guid id,
+            IFormFile file,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            var errors = new Dictionary<string, string[]>();
+
+            if (file.Length == 0)
+            {
+                errors["file"] = ["Photo file is required."];
+            }
+            else if (file.Length > MaxPhotoBytes)
+            {
+                errors["file"] = ["Photo must be 10 MB or smaller."];
+            }
+
+            if (!AllowedPhotoContentTypes.Contains(file.ContentType, StringComparer.OrdinalIgnoreCase))
+            {
+                errors["file"] = ["Supported photo types: JPEG, PNG, WebP, GIF, AVIF."];
+            }
+
+            if (errors.Count > 0)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            await using var stream = file.OpenReadStream();
+            var photo = await service.AddPhotoAsync(id, stream, file.ContentType, cancellationToken);
+
+            return photo is null
+                ? Results.NotFound()
+                : Results.Created(
+                    $"/api/bikes/{id}/photos/{photo.Id}",
+                    BikePhotoResponse.FromEntity(photo, id));
+        })
+        .RequireAuthorization("super_admin")
+        .WithName("AddBikePhoto")
+        .DisableAntiforgery()
+        .Accepts<IFormFile>("multipart/form-data")
+        .Produces<BikePhotoResponse>(StatusCodes.Status201Created)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesValidationProblem();
+
+        adminGroup.MapDelete("/{id:guid}/photos/{photoId:guid}", async (
+            Guid id,
+            Guid photoId,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            var deleted = await service.DeletePhotoAsync(id, photoId, cancellationToken);
+            return deleted ? Results.NoContent() : Results.NotFound();
+        })
+        .RequireAuthorization("super_admin")
+        .WithName("DeleteBikePhoto")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status404NotFound);
+
+        return app;
+    }
+
+    private static Dictionary<string, string[]> Validate(CreateBikeRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            errors["name"] = ["Name is required."];
+        }
+
+        if (string.IsNullOrWhiteSpace(request.InventoryNo))
+        {
+            errors["inventoryNo"] = ["Inventory number is required."];
+        }
+
+        if (request.WeeklyPriceKop <= 0)
+        {
+            errors["weeklyPriceKop"] = ["Weekly price must be greater than zero."];
+        }
+
+        if (request.DepositKop < 0)
+        {
+            errors["depositKop"] = ["Deposit cannot be negative."];
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Status) &&
+            (!Enum.TryParse<BikeStatus>(request.Status, ignoreCase: true, out var status) ||
+             !Enum.IsDefined(status)))
+        {
+            errors["status"] = ["Unknown bike status."];
+        }
+
+        return errors;
+    }
+}

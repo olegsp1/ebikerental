@@ -1,0 +1,65 @@
+export type BikeStatus = 'available' | 'rented' | 'service' | 'lost' | 'retired'
+
+export interface BikePhoto {
+  id: string
+  url: string
+  sortOrder: number
+  contentType: string
+}
+
+export interface Bike {
+  id: string
+  name: string
+  inventoryNo: string
+  serialNo: string | null
+  wheelSizeIn: number | null
+  brakes: string | null
+  drive: string | null
+  maxSpeedKmh: number | null
+  battery: string | null
+  batteryCells: string | null
+  fullChargeHours: number | null
+  rangeTwoBatteriesKm: number | null
+  weightWithoutBatteryKg: number | null
+  weightWithBatteryKg: number | null
+  maxLoadKg: number | null
+  ingressProtection: string | null
+  standType: string | null
+  description: string | null
+  countryOfOrigin: string | null
+  warrantyInfo: string | null
+  serviceLife: string | null
+  safetyRules: string | null
+  weeklyPriceKop: number
+  depositKop: number
+  status: BikeStatus
+  createdAt: string
+  photos: BikePhoto[]
+}
+
+export interface CreateBikePayload {
+  name: string
+  inventoryNo: string
+  serialNo?: string | null
+  wheelSizeIn?: number | null
+  brakes?: string | null
+  drive?: string | null
+  maxSpeedKmh?: number | null
+  battery?: string | null
+  batteryCells?: string | null
+  fullChargeHours?: number | null
+  rangeTwoBatteriesKm?: number | null
+  weightWithoutBatteryKg?: number | null
+  weightWithBatteryKg?: number | null
+  maxLoadKg?: number | null
+  ingressProtection?: string | null
+  standType?: string | null
+  description?: string | null
+  countryOfOrigin?: string | null
+  warrantyInfo?: string | null
+  serviceLife?: string | null
+  safetyRules?: string | null
+  weeklyPriceKop: number
+  depositKop: number
+  status?: BikeStatus
+}
