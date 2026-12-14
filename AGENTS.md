@@ -34,6 +34,19 @@
   Vite proxies `/api` and `/health` to `:5080`)
 - Verify frontend: `npm run lint` (oxlint), `npm run build` (`tsc -b && vite build`),
   or `npm run typecheck` for types only. No frontend test runner is configured yet.
+- Run the production stack on a VPS: copy `.env.prod.example` to `.env.prod`, fill in the
+  secrets, then
+  `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`.
+  `backend/Dockerfile` builds from the repository root because the rental contract
+  template PDF is embedded at build time; `frontend/Dockerfile` + `frontend/Caddyfile`
+  serve the SPA and proxy `/api` and `/health` to the API. The compose project is
+  `ebikerental-prod`, so its networks/volumes never collide with the dev stack. Only the
+  web ports (80/443) are published; PostgreSQL and the API stay on the internal network,
+  uploads live in the `photos`/`documents` named volumes, and `bd.sql` runs only on a
+  fresh postgres volume. `APP_ADDRESS` is the Caddy site address: `:80` serves plain
+  HTTP, a domain turns on automatic HTTPS (certificates live in `caddy_data`).
+  `Auth__BootstrapAdmin__Password` must contain a digit, otherwise the API crash-loops
+  at startup.
 
 ## Backend conventions
 

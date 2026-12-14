@@ -19,6 +19,7 @@ dist-ssr/
 .env
 .env.*
 !.env.example
+!.env.prod.example
 !frontend/.env.example
 
 # Uploaded files
@@ -37,3 +38,5 @@ pnpm-debug.log*
 Thumbs.db
 
 *.pdf
+# The rental contract template is embedded into the API at build time.
+!Договор проката велосипеда — шаблон.pdf

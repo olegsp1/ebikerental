@@ -1,0 +1,15 @@
+.git
+.gitignore
+.vs
+.idea
+**/bin
+**/obj
+**/node_modules
+**/dist
+uploads
+TestResults
+*.log
+.env
+.env.*
+!.env.example
+!.env.prod.example

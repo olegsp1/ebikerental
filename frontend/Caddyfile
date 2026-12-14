@@ -1,0 +1,56 @@
+{
+	# No admin API: the config is baked into the image.
+	admin off
+}
+
+# Site address. The default (:80) serves plain HTTP only; set
+# APP_ADDRESS=example.com to let Caddy obtain and renew a TLS certificate
+# automatically (ports 80 and 443 must be reachable from the internet).
+{$APP_ADDRESS::80} {
+	root * /srv
+	encode gzip zstd
+
+	# Access log to the container output (visible in `docker compose logs web`).
+	log {
+		output stdout
+		format console
+	}
+
+	# Security headers for every response, proxied ones included.
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Hashed Vite assets can be cached forever.
+	handle /assets/* {
+		header Cache-Control "public, max-age=2592000, immutable"
+		file_server
+	}
+
+	# API and readiness probes. Caddy sets X-Forwarded-For/Proto itself and
+	# has no request body limit, so photo (10 MB) and PDF (20 MB) uploads pass.
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle /health {
+		reverse_proxy api:8080
+	}
+
+	handle /health/* {
+		reverse_proxy api:8080
+	}
+
+	# SPA routes (/, /bikes/:id, /account, /admin/login, ...) fall back to
+	# index.html, which must be revalidated because it references hashed assets.
+	handle {
+		route {
+			try_files {path} /index.html
+			header Cache-Control "no-cache"
+			file_server
+		}
+	}
+}

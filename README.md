@@ -34,7 +34,12 @@ frontend/
     types/
 bd.sql         bootstrap-схема PostgreSQL
 db/migrations/ отдельные миграции для уже созданных БД
-docker-compose.yml
+docker-compose.yml       локальная разработка (PostgreSQL)
+docker-compose.prod.yml  production-стек для VPS (PostgreSQL + API + web)
+backend/Dockerfile       сборка API (context — корень репозитория)
+frontend/Dockerfile      сборка frontend и раздача через Caddy
+frontend/Caddyfile       SPA + proxy /api и /health, авто-HTTPS для домена
+.env.prod.example        шаблон переменных для VPS
 ```
 
 ## Быстрый старт
@@ -77,6 +82,95 @@ docker-compose.yml
    `Auth:BootstrapAdmin:Login` / `Password` (или переменных
    `Auth__BootstrapAdmin__Login` / `Auth__BootstrapAdmin__Password`). Если в
    `admin_accounts` уже есть записи, bootstrap ничего не меняет.
+
+## Запуск на VPS (Docker)
+
+Файлы для production-развёртывания всего стека:
+
+- `docker-compose.prod.yml` — PostgreSQL, API и frontend (Caddy);
+- `backend/Dockerfile` — сборка и запуск .NET 10 API;
+- `frontend/Dockerfile` + `frontend/Caddyfile` — сборка Vite и раздача статики
+  с проксированием `/api` и `/health` на API;
+- `.env.prod.example` — шаблон переменных окружения;
+- `.dockerignore` (корень) и `frontend/.dockerignore`.
+
+Наружу публикуются только порты `HTTP_PORT`/`HTTPS_PORT` (по умолчанию 80 и 443)
+контейнера `web`; PostgreSQL и API доступны только внутри сети compose. Проект
+называется `ebikerental-prod`, поэтому сети и volumes не пересекаются с локальным
+`docker-compose.yml`. Загруженные фото и документы хранятся в именованных volumes
+`ebikerental-prod_photos` и `ebikerental-prod_documents`, данные БД — в
+`ebikerental-prod_postgres_data`, сертификаты Caddy — в `ebikerental-prod_caddy_data`.
+
+1. Установите Docker Engine с плагином Compose v2 и скопируйте репозиторий на VPS.
+   В корне репозитория должен быть шаблон договора
+   `Договор проката велосипеда — шаблон.pdf`: он встраивается в сборку API.
+
+2. Создайте `.env.prod` и заполните секреты:
+
+   ```bash
+   cp .env.prod.example .env.prod
+   # POSTGRES_PASSWORD, Auth__Jwt__SigningKey (>= 32 байт),
+   # Auth__BootstrapAdmin__Password, Podpislon__ApiKey, TBank__TerminalKey/Password,
+   # Rentals__* и Shop__* — реальные данные продавца.
+   ```
+
+   `Auth__BootstrapAdmin__Password` должен содержать 8–128 символов, минимум одну
+   букву и одну цифру — иначе API падает при старте. `Auth__Phone__TestCode` должен
+   быть непустым: текущая сборка использует тестовый SMS-заглушку. Перед открытием
+   сайта клиентам нужно подключить реального SMS-провайдера (см. «Текущие
+   ограничения»).
+
+   `.env.prod` читается контейнером `api` целиком, поэтому файл обязателен и не
+   должен попадать в git (он уже в `.gitignore`).
+
+   Для HTTPS задайте в `.env.prod` домен вместо `:80`:
+
+   ```bash
+   APP_ADDRESS=example.com
+   ```
+
+   Caddy сам получит и будет продлевать сертификат Let's Encrypt; домен должен
+   указывать на VPS, а порты 80 и 443 — быть доступны из интернета. Без домена
+   Caddy отдаёт сайт по HTTP, и TLS можно терминировать внешним proxy.
+
+3. Соберите и запустите стек:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+   ```
+
+4. Проверьте:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+   curl http://127.0.0.1/health/ready
+   ```
+
+   Сайт — `http://<VPS_IP>/`, вход администратора — `/admin/login`. Главный
+   администратор создаётся при первом старте из `Auth__BootstrapAdmin__Login` /
+   `Auth__BootstrapAdmin__Password`, если таблица `admin_accounts` пуста.
+
+Полезные команды:
+
+```bash
+# логи API
+docker compose -f docker-compose.prod.yml logs -f api
+
+# обновление после git pull
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+
+# миграции для уже существующей БД (bd.sql применяется только к пустому volume)
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1 < db/migrations/20261214_add_bike_offer_fields.sql
+```
+
+Резервное копирование: `pg_dump` для `ebikerental-prod_postgres_data` и отдельная
+копия файлов из volumes `ebikerental-prod_photos` и `ebikerental-prod_documents` (они
+не входят в бэкап PostgreSQL). Логи контейнеров ограничены 10 МБ × 5 файлов, чтобы не
+забить диск. На уже существующей БД применяйте миграции из `db/migrations/` —
+`bd.sql` выполняется только при создании пустого volume. Если перед `web` стоит
+внешний proxy, ограничьте публикацию портов, например `HTTP_PORT=127.0.0.1:80` и
+`HTTPS_PORT=127.0.0.1:443`.
 
 ## Проверка
 
