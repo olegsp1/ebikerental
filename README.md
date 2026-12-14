@@ -1,8 +1,8 @@
 # eBikeRental
 
 Сервис аренды электровелосипедов: каталог доступных велосипедов, вход клиентов по
-телефону и SMS-коду, админ-панель с логином и паролем, личный кабинет с еженедельной
-оплатой и договоры с ПЭП через `podpislon.ru`.
+телефону с подтверждением звонком (sms.ru), админ-панель с логином и паролем, личный
+кабинет с еженедельной оплатой и договоры с ПЭП через `podpislon.ru`.
 
 ## Стек
 
@@ -72,7 +72,8 @@ frontend/Caddyfile       SPA + proxy /api и /health, авто-HTTPS для до
 
 4. Войти в Development-режиме:
 
-   - клиент: номер телефона, тестовый SMS-код `1234`;
+   - клиент: номер телефона и звонок с него на выданный номер (в Development
+     работает эмулятор sms.ru: звонок имитируется, номер подтверждается сразу);
    - администратор: отдельная страница `/admin/login` (ссылок на неё в интерфейсе нет).
      Главный администратор `admin` имеет полный доступ и создаёт остальных
      администраторов в разделе «Администраторы». Остальные администраторы видят
@@ -110,15 +111,14 @@ frontend/Caddyfile       SPA + proxy /api и /health, авто-HTTPS для до
    ```bash
    cp .env.prod.example .env.prod
    # POSTGRES_PASSWORD, Auth__Jwt__SigningKey (>= 32 байт),
-   # Auth__BootstrapAdmin__Password, Podpislon__ApiKey, TBank__TerminalKey/Password,
-   # Rentals__* и Shop__* — реальные данные продавца.
+   # Auth__BootstrapAdmin__Password, SmsRu__ApiId, Podpislon__ApiKey,
+   # TBank__TerminalKey/Password, Rentals__* и Shop__* — реальные данные продавца.
    ```
 
    `Auth__BootstrapAdmin__Password` должен содержать 8–128 символов, минимум одну
-   букву и одну цифру — иначе API падает при старте. `Auth__Phone__TestCode` должен
-   быть непустым: текущая сборка использует тестовый SMS-заглушку. Перед открытием
-   сайта клиентам нужно подключить реального SMS-провайдера (см. «Текущие
-   ограничения»).
+   букву и одну цифру — иначе API падает при старте. Для входа клиентов нужен ключ
+   sms.ru `SmsRu__ApiId` (в Development включается эмулятор `SmsRu__Emulator=true`,
+   см. «Аутентификация»).
 
    `.env.prod` читается контейнером `api` целиком, поэтому файл обязателен и не
    должен попадать в git (он уже в `.gitignore`).
@@ -209,6 +209,14 @@ npm run build
     docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1
   ```
 
+- Для БД, созданной до перехода на подтверждение телефона звонком, примените
+  миграцию (создаёт `phone_call_verifications`, удаляет `phone_login_codes`):
+
+  ```powershell
+  Get-Content -Raw db/migrations/20261214_add_phone_call_verifications.sql |
+    docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1
+  ```
+
 - Сбросить локальную БД и применить схему заново:
 
   ```powershell
@@ -230,8 +238,8 @@ npm run build
 | GET | `/api/bikes` | доступные велосипеды |
 | GET | `/api/bikes/{id}` | карточка велосипеда |
 | GET | `/api/shop` | реквизиты продавца и условия аренды для страницы товара |
-| POST | `/api/auth/phone/request-code` | запросить SMS-код клиента |
-| POST | `/api/auth/phone/verify` | проверить код; вернуть токен или токен регистрации |
+| POST | `/api/auth/phone/call` | получить номер для подтверждающего звонка и идентификатор проверки |
+| GET | `/api/auth/phone/call/{id}` | статус проверки: `pending`, `expired`, токен или регистрация |
 | POST | `/api/auth/phone/register` | создать клиента после подтверждения телефона |
 | POST | `/api/auth/admin/login` | вход администратора |
 | GET | `/api/auth/me` | текущий пользователь по access-токену |
@@ -331,14 +339,17 @@ npm run build
 
 ## Аутентификация
 
-- Клиент вводит телефон, получает код и подтверждает его. Если телефона ещё нет в
-  `users`, после проверки кода выдаётся короткоживущий registration-token и
-  запрашиваются ФИО и дата рождения. Коды хранятся в `phone_login_codes` только в
-  виде SHA-256 хэша.
-- В Development используется тестовый генератор кода `1234`
-  (`Auth:Phone:TestCode`), а `Auth:Phone:ExposeTestCode` возвращает его в ответе
-  `request-code`, чтобы UI мог показать подсказку. Реальный SMS-провайдер
-  подключается заменой `ISmsSender`/`ILoginCodeGenerator`.
+- Клиент вводит телефон и получает номер, на который нужно позвонить с этого же
+  телефона. `IPhoneCallVerifier` (`sms.ru` callcheck) выдаёт номер на каждую проверку;
+  UI опрашивает `GET /api/auth/phone/call/{id}`, пока провайдер не подтвердит звонок.
+  Подтверждение хранится в `phone_call_verifications` (id проверки у провайдера, номера
+  для звонка, срок, время подтверждения и расхода). Код из SMS не используется.
+- Если телефона ещё нет в `users`, после подтверждения звонка выдаётся короткоживущий
+  registration-token и запрашиваются ФИО и дата рождения.
+- Настройки провайдера — секция `SmsRu` (`BaseUrl`, `ApiId`, `TimeoutSeconds`,
+  `Emulator`). В Development `SmsRu:Emulator=true`: граница `IPhoneCallVerifier`
+  возвращает заглушечные номера и подтверждает проверку без реального звонка. В
+  production нужен `SmsRu__ApiId`; без него и без эмулятора API не стартует.
 - Пароли администраторов хранятся как PBKDF2-SHA256 хэши. JWT подписывается
   `Auth:Jwt:SigningKey`; в Development ключ лежит в
   `appsettings.Development.json`, для других окружений задайте
@@ -346,13 +357,15 @@ npm run build
 
 ## Текущие ограничения
 
-- Реальный SMS-провайдер не подключён: в Development всегда используется код
-  `1234`. Без настроенного `Auth:Phone:TestCode` API не стартует.
+- Подтверждение телефона идёт через sms.ru callcheck: в production нужен
+  `SmsRu__ApiId`, эмулятор допустим только в Development. Webhook провайдера не
+  подключён — статус тянется опросом `callcheck/status`. Лимита попыток и rate
+  limiting для `/api/auth/phone/call` и `/api/auth/admin/login` нет; проверка живёт
+  `Auth:Phone:CallTtlMinutes` (по умолчанию 5 минут, как у sms.ru), после чего
+  запрашивается новый номер.
 - `Auth:AllowPublicAdminRegistration` удалён: публичной регистрации администраторов
   нет. Главный администратор создаёт остальных через `/api/admin/admins`, а на пустой
   БД может быть создан из `Auth:BootstrapAdmin` при старте.
-- Нет rate limiting для `/api/auth/phone/request-code` и `/api/auth/admin/login`;
-  добавьте его перед публичным запуском.
 - Интеграция с Подпислоном реализована (`IPodpislonClient` + HTTP-клиент), но для
   реальной отправки нужен `Podpislon__ApiKey`. Без ключа API возвращает `502` с
   сообщением о необходимости настройки.

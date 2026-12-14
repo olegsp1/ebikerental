@@ -6,86 +6,108 @@ namespace EBikeRental.Application.Auth;
 public sealed class PhoneAuthService(
     IAuthRepository repository,
     IAuthTokenIssuer tokenIssuer,
-    ILoginCodeGenerator codeGenerator,
-    ISmsSender smsSender,
+    IPhoneCallVerifier callVerifier,
     PhoneAuthOptions options,
     TimeProvider timeProvider)
 {
-    public async Task<PhoneCodeRequestResult> RequestCodeAsync(
+    /// <summary>
+    /// Starts a call-back verification: the provider returns the numbers the customer
+    /// has to call from their own phone. No SMS code is generated or stored.
+    /// </summary>
+    public async Task<PhoneCallStartResult> StartCallVerificationAsync(
         string? phone,
+        string? ipAddress = null,
         CancellationToken cancellationToken = default)
     {
         var normalizedPhone = PhoneNumber.Normalize(phone);
         var now = timeProvider.GetUtcNow();
-        var code = codeGenerator.Generate();
-        var expiresAt = now.AddMinutes(Math.Max(1, options.CodeTtlMinutes));
 
-        await repository.InvalidateActiveCodesAsync(normalizedPhone, now, cancellationToken);
-        await repository.AddPhoneCodeAsync(
-            new PhoneLoginCode
-            {
-                Id = Guid.NewGuid(),
-                Phone = normalizedPhone,
-                CodeHash = LoginCodeHasher.Hash(normalizedPhone, code),
-                Attempts = 0,
-                ExpiresAt = expiresAt,
-                CreatedAt = now
-            },
+        var challenge = await callVerifier.StartAsync(
+            normalizedPhone,
+            ipAddress,
             cancellationToken);
+
+        var verification = new PhoneCallVerification
+        {
+            Id = Guid.NewGuid(),
+            Phone = normalizedPhone,
+            ProviderCheckId = challenge.CheckId,
+            CallPhone = challenge.CallPhone,
+            CallPhonePretty = challenge.CallPhonePretty,
+            CallPhone2 = challenge.CallPhone2,
+            CallPhone2Pretty = challenge.CallPhone2Pretty,
+            ExpiresAt = now.AddMinutes(Math.Max(1, options.CallTtlMinutes)),
+            CreatedAt = now
+        };
+
+        await repository.InvalidateActivePhoneCallVerificationsAsync(
+            normalizedPhone,
+            now,
+            cancellationToken);
+        await repository.AddPhoneCallVerificationAsync(verification, cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
 
-        await smsSender.SendLoginCodeAsync(normalizedPhone, code, cancellationToken);
-
-        return new PhoneCodeRequestResult(
-            expiresAt,
-            codeGenerator.IsTestCode && options.ExposeTestCode ? code : null);
+        return new PhoneCallStartResult(
+            verification.Id,
+            verification.CallPhone,
+            verification.CallPhonePretty,
+            verification.CallPhone2,
+            verification.CallPhone2Pretty,
+            verification.ExpiresAt);
     }
 
-    public async Task<PhoneVerificationResult> VerifyCodeAsync(
-        string? phone,
-        string? code,
+    /// <summary>
+    /// Polls the provider. Once the customer has called the number, the phone is
+    /// confirmed and the result is either a session or a registration token.
+    /// </summary>
+    public async Task<PhoneVerificationResult> GetCallVerificationAsync(
+        Guid verificationId,
         CancellationToken cancellationToken = default)
     {
-        var normalizedPhone = PhoneNumber.Normalize(phone);
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            throw new AuthException("invalid_code", "Введите код из SMS.");
-        }
-
         var now = timeProvider.GetUtcNow();
-        var loginCode = await repository.GetActiveCodeAsync(normalizedPhone, now, cancellationToken);
-        if (loginCode is null)
+        var verification = await repository.GetPhoneCallVerificationAsync(
+            verificationId,
+            cancellationToken);
+
+        if (verification is null || verification.ConsumedAt is not null)
         {
-            throw new AuthException("invalid_code", "Код не найден или истёк. Запросите новый.");
+            throw new AuthException(
+                "verification_not_found",
+                "Проверка не найдена или уже завершена. Запросите новый номер.",
+                404);
         }
 
-        var maxAttempts = Math.Max(1, options.MaxCodeAttempts);
-        if (loginCode.Attempts >= maxAttempts)
+        if (verification.ConfirmedAt is null)
         {
-            loginCode.ConsumedAt = now;
-            await repository.SaveChangesAsync(cancellationToken);
-            throw new AuthException("invalid_code", "Превышено число попыток. Запросите новый код.");
-        }
+            var state = await callVerifier.GetStateAsync(
+                verification.ProviderCheckId,
+                cancellationToken);
 
-        loginCode.Attempts++;
-        if (!LoginCodeHasher.Matches(normalizedPhone, code.Trim(), loginCode.CodeHash))
-        {
-            if (loginCode.Attempts >= maxAttempts)
+            if (state == PhoneCallState.Confirmed)
             {
-                loginCode.ConsumedAt = now;
+                verification.ConfirmedAt = now;
             }
-
-            await repository.SaveChangesAsync(cancellationToken);
-            throw new AuthException("invalid_code", "Неверный код.");
+            else if (state == PhoneCallState.Expired || now >= verification.ExpiresAt)
+            {
+                verification.ConsumedAt = now;
+                await repository.SaveChangesAsync(cancellationToken);
+                return new PhoneVerificationResult(PhoneVerificationStatus.Expired, null, null);
+            }
+            else
+            {
+                return new PhoneVerificationResult(PhoneVerificationStatus.Pending, null, null);
+            }
         }
 
-        loginCode.ConsumedAt = now;
+        // A call can arrive right before the local window closes, so confirmation is
+        // checked before the expiry and consumed exactly once.
+        verification.ConsumedAt = now;
         await repository.SaveChangesAsync(cancellationToken);
 
-        var user = await repository.FindUserByPhoneAsync(normalizedPhone, cancellationToken);
+        var user = await repository.FindUserByPhoneAsync(verification.Phone, cancellationToken);
         if (user is null)
         {
-            var registrationToken = tokenIssuer.IssuePhoneRegistrationToken(normalizedPhone, now);
+            var registrationToken = tokenIssuer.IssuePhoneRegistrationToken(verification.Phone, now);
             return new PhoneVerificationResult(
                 PhoneVerificationStatus.RegistrationRequired,
                 null,
@@ -110,7 +132,7 @@ public sealed class PhoneAuthService(
         {
             throw new AuthException(
                 "invalid_registration_token",
-                "Подтверждение телефона истекло. Запросите новый код.");
+                "Подтверждение телефона истекло. Повторите вход.");
         }
 
         if (profile is null)

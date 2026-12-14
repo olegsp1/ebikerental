@@ -2,16 +2,18 @@ import { api } from './client'
 import type {
   AuthMe,
   AuthSession,
-  PhoneCodeResponse,
-  PhoneVerificationResponse,
+  PhoneCallStartResponse,
+  PhoneCallStatusResponse,
   RegisterPhonePayload,
 } from '../types/auth'
 
 export const authApi = {
-  requestPhoneCode: (phone: string) =>
-    api.post<PhoneCodeResponse>('/auth/phone/request-code', { phone }),
-  verifyPhoneCode: (phone: string, code: string) =>
-    api.post<PhoneVerificationResponse>('/auth/phone/verify', { phone, code }),
+  startPhoneCall: (phone: string) =>
+    api.post<PhoneCallStartResponse>('/auth/phone/call', { phone }),
+  getPhoneCallStatus: (verificationId: string) =>
+    api.get<PhoneCallStatusResponse>(
+      `/auth/phone/call/${encodeURIComponent(verificationId)}`,
+    ),
   registerPhone: (payload: RegisterPhonePayload) =>
     api.post<AuthSession>('/auth/phone/register', payload),
   adminLogin: (login: string, password: string) =>

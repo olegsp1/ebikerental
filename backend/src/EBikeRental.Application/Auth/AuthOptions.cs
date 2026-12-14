@@ -26,8 +26,9 @@ public sealed class JwtOptions
 
 public sealed class PhoneAuthOptions
 {
-    public int CodeTtlMinutes { get; set; } = 5;
-    public int MaxCodeAttempts { get; set; } = 5;
-    public string TestCode { get; set; } = string.Empty;
-    public bool ExposeTestCode { get; set; }
+    /// <summary>
+    /// How long a call-back verification stays valid. sms.ru gives the customer five
+    /// minutes to call, so the local window matches the provider.
+    /// </summary>
+    public int CallTtlMinutes { get; set; } = 5;
 }

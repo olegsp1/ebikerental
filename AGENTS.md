@@ -25,6 +25,9 @@
   `Get-Content -Raw db/migrations/20261207_add_payment_links.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Apply product-card field migration to an existing DB:
   `Get-Content -Raw db/migrations/20261214_add_bike_offer_fields.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the phone-call verification migration (adds `phone_call_verifications`, drops
+  `phone_login_codes`) to an existing DB:
+  `Get-Content -Raw db/migrations/20261214_add_phone_call_verifications.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -77,7 +80,8 @@
   terms come from `ShopOptions` (`Shop:*` configuration) through the public
   `GET /api/shop`; do not hardcode them in the UI.
 - Authentication lives in `Application/Auth` (use cases and boundaries) and
-  `Infrastructure/Auth` (JWT, PBKDF2, test SMS code). Customer access tokens use role
+  `Infrastructure/Auth` (JWT, PBKDF2).
+  Customer access tokens use role
   `customer`; admin tokens use role `admin` plus claim `admin_role` (`admin` = main
   administrator, `manager` = rental deals and documents). Bike mutations, photo uploads
   and `/api/admin/admins` require the `super_admin` policy; rental deals, reading
@@ -88,16 +92,21 @@
   Admin login is the standalone `/admin/login` frontend route, intentionally unlinked
   from navigation. Registration tokens have `token_use=phone_registration` and must
   never be accepted as access tokens.
-- Development uses a fixed SMS code from `Auth:Phone:TestCode` (`1234`) and exposes it
-  only when `Auth:Phone:ExposeTestCode=true`. Replace `ISmsSender`/`ILoginCodeGenerator`
-  with a real provider before production. Never log plain codes or phone numbers.
+- Phone ownership is verified by a call from the customer's own number through sms.ru
+  callcheck: `IPhoneCallVerifier` in Application is the boundary, `SmsRuCallClient` in
+  Infrastructure calls `callcheck/add` and `callcheck/status`, and `SmsRuOptions` holds
+  `BaseUrl`, `ApiId`, `TimeoutSeconds`, `Emulator`. Challenges are stored in
+  `phone_call_verifications`; the provider's check id and the numbers to call are
+  per-check and never reused across customers. `SmsRu:Emulator` is Development-only and
+  confirms a check without a real call; production requires `SmsRu__ApiId`. Never log
+  phone numbers or call ids.
 - Admin passwords are PBKDF2-SHA256 hashes. JWT signing key comes from
   `Auth:Jwt:SigningKey` (at least 32 bytes); do not commit production keys.
 - Podpislon is an external PEP provider: `IPodpislonClient` in Application is the
   boundary, `PodpislonClient` in Infrastructure talks to
   `https://podpislon.ru/integration` using `X-Api-Key`, and `PodpislonOptions` holds
   configuration (`BaseUrl`, `ApiKey`, `TimeoutSeconds`). There are no local OTP tables for
-  signing; login codes use `phone_login_codes` and are stored as hashes. Persist provider
+  signing; phone login is verified by the sms.ru call flow. Persist provider
   IDs, hashes, signed file keys, and proof payloads.
 - Admin document signing lives in `Application/Documents` and
   `Api/Endpoints/DocumentEndpoints.cs`. `POST /api/admin/documents` accepts multipart
@@ -183,6 +192,7 @@
 - `signable_documents.file_key`/`content_hash` become immutable after `draft`;
   `document_signatures` and `signing_events` are append-only triggers.
 - `admin_accounts.login` is stored lowercase and unique; `password_hash` is PBKDF2.
-  `phone_login_codes` stores only the code hash, attempts, expiry, and consumption time.
+  `phone_call_verifications` stores the provider check id, the numbers issued for the
+  call, expiry, confirmation and consumption times. It replaced `phone_login_codes`.
 - The schema intentionally omits geotracks, tariffs, service-request tables, and PII
   access logs. Do not add them without an explicit request.

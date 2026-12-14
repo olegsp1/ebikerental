@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { authApi } from '../api/auth'
 import { useAuth } from '../features/auth/authContext'
-import type { AuthSession, PhoneCodeResponse } from '../types/auth'
+import type { AuthSession, PhoneCallStartResponse } from '../types/auth'
 
-type PhoneStep = 'phone' | 'code' | 'register'
+type PhoneStep = 'phone' | 'call' | 'register'
+
+const CALL_POLL_INTERVAL_MS = 2500
 
 const initialProfile = {
   lastName: '',
@@ -36,48 +38,66 @@ export function LoginPage() {
 
   const [phoneStep, setPhoneStep] = useState<PhoneStep>('phone')
   const [phone, setPhone] = useState('')
-  const [code, setCode] = useState('')
-  const [codeInfo, setCodeInfo] = useState<PhoneCodeResponse | null>(null)
+  const [verification, setVerification] = useState<PhoneCallStartResponse | null>(null)
   const [registrationToken, setRegistrationToken] = useState<string | null>(null)
   const [profile, setProfile] = useState(initialProfile)
 
-  function completeLogin(session: AuthSession) {
-    signIn(session)
+  const requested = safeReturnTo(searchParams.get('returnTo'), '/account')
+  const target = requested.startsWith('/account') ? requested : '/account'
 
-    const requested = safeReturnTo(searchParams.get('returnTo'), '/account')
-    const target = requested.startsWith('/account') ? requested : '/account'
+  const completeLogin = useCallback(
+    (session: AuthSession) => {
+      signIn(session)
+      navigate(target, { replace: true })
+    },
+    [signIn, navigate, target],
+  )
 
-    navigate(target, { replace: true })
-  }
-
-  const requestCode = useMutation({
-    mutationFn: () => authApi.requestPhoneCode(phone),
+  const startCall = useMutation({
+    mutationFn: () => authApi.startPhoneCall(phone),
     onSuccess: (data) => {
-      setCodeInfo(data)
-      setCode('')
-      setPhoneStep('code')
+      setVerification(data)
+      setPhoneStep('call')
     },
   })
 
-  const verifyCode = useMutation({
-    mutationFn: () => authApi.verifyPhoneCode(phone, code),
-    onSuccess: (data) => {
-      if (data.status === 'authenticated' && data.session) {
-        completeLogin(data.session)
-        return
-      }
-
-      if (data.registrationToken) {
-        setRegistrationToken(data.registrationToken)
-        setPhoneStep('register')
-      }
-    },
+  const callStatus = useQuery({
+    queryKey: ['phone-call', verification?.verificationId],
+    queryFn: () => authApi.getPhoneCallStatus(verification!.verificationId),
+    enabled: phoneStep === 'call' && verification !== null,
+    refetchInterval: (query) =>
+      query.state.status !== 'error' &&
+      (query.state.data?.status === 'pending' || !query.state.data)
+        ? CALL_POLL_INTERVAL_MS
+        : false,
+    retry: false,
   })
+
+  const callResult = callStatus.data
+
+  useEffect(() => {
+    if (!callResult) {
+      return
+    }
+
+    if (callResult.status === 'authenticated' && callResult.session) {
+      completeLogin(callResult.session)
+      return
+    }
+
+    if (callResult.status === 'registration_required' && callResult.registrationToken) {
+      // Terminal result of the external poll: the phone is confirmed, so the wizard
+      // moves to the profile form. This is not derived render state.
+      // oxlint-disable-next-line react/set-state-in-effect -- poll result, not render state
+      setRegistrationToken(callResult.registrationToken)
+      setPhoneStep('register')
+    }
+  }, [callResult, completeLogin])
 
   const registerPhone = useMutation({
     mutationFn: () => {
       if (!registrationToken) {
-        throw new Error('Подтверждение телефона истекло. Запросите новый код.')
+        throw new Error('Подтверждение телефона истекло. Начните вход заново.')
       }
 
       return authApi.registerPhone({
@@ -91,23 +111,24 @@ export function LoginPage() {
     onSuccess: completeLogin,
   })
 
+  function restart() {
+    setVerification(null)
+    setRegistrationToken(null)
+    setPhoneStep('phone')
+  }
+
   let currentError: unknown = null
   if (phoneStep === 'phone') {
-    currentError = requestCode.error
-  } else if (phoneStep === 'code') {
-    currentError = verifyCode.error ?? requestCode.error
+    currentError = startCall.error
+  } else if (phoneStep === 'call') {
+    currentError = startCall.error ?? callStatus.error
   } else {
     currentError = registerPhone.error
   }
 
-  function handleRequestCode(event: FormEvent<HTMLFormElement>) {
+  function handleStartCall(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    requestCode.mutate()
-  }
-
-  function handleVerifyCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    verifyCode.mutate()
+    startCall.mutate()
   }
 
   function handleRegisterPhone(event: FormEvent<HTMLFormElement>) {
@@ -115,15 +136,18 @@ export function LoginPage() {
     registerPhone.mutate()
   }
 
+  const callExpired = callResult?.status === 'expired'
+
   return (
     <section className="auth-card panel">
       <p className="eyebrow">Вход</p>
       <h1>Вход клиента</h1>
 
       {phoneStep === 'phone' && (
-        <form className="form" onSubmit={handleRequestCode}>
+        <form className="form" onSubmit={handleStartCall}>
           <p className="muted">
-            Введите номер телефона. Мы отправим одноразовый код для входа.
+            Введите номер телефона. Мы покажем номер, на который нужно позвонить с этого
+            телефона, чтобы подтвердить, что он ваш. Код из SMS не понадобится.
           </p>
           <label>
             Телефон
@@ -136,54 +160,55 @@ export function LoginPage() {
               required
             />
           </label>
-          <button className="button" type="submit" disabled={requestCode.isPending}>
-            {requestCode.isPending ? 'Отправка…' : 'Получить код'}
+          <button className="button" type="submit" disabled={startCall.isPending}>
+            {startCall.isPending ? 'Подготовка…' : 'Подтвердить звонком'}
           </button>
         </form>
       )}
 
-      {phoneStep === 'code' && (
-        <form className="form" onSubmit={handleVerifyCode}>
-          <p className="muted">
-            Код отправлен на {phone}.{' '}
-            {codeInfo?.testCode && (
-              <>
-                Тестовый код: <strong>{codeInfo.testCode}</strong>
-              </>
-            )}
-          </p>
-          <label>
-            Код из SMS
-            <input
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder="1234"
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              required
-            />
-          </label>
+      {phoneStep === 'call' && verification !== null && (
+        <div className="form">
+          {callExpired ? (
+            <p className="muted">
+              Время ожидания звонка истекло. Запросите новый номер и позвоните ещё раз.
+            </p>
+          ) : (
+            <>
+              <p className="muted">
+                Позвоните с номера <strong>{phone}</strong> на номер ниже. Отвечать не
+                нужно — звонок бесплатный, вход продолжится автоматически, как только мы
+                увидим вызов.
+              </p>
+              <p className="call-target">
+                <a href={`tel:${verification.callPhone}`}>
+                  {verification.callPhonePretty}
+                </a>
+              </p>
+              {verification.callPhone2 && (
+                <p className="muted">
+                  Если первый номер недоступен:{' '}
+                  <a href={`tel:${verification.callPhone2}`}>
+                    {verification.callPhone2Pretty ?? verification.callPhone2}
+                  </a>
+                </p>
+              )}
+              <p className="muted">Ожидаем звонок…</p>
+            </>
+          )}
           <div className="actions">
-            <button className="button" type="submit" disabled={verifyCode.isPending}>
-              {verifyCode.isPending ? 'Проверка…' : 'Войти'}
-            </button>
             <button
-              className="button button--ghost"
+              className="button"
               type="button"
-              onClick={() => requestCode.mutate()}
-              disabled={requestCode.isPending}
+              onClick={() => startCall.mutate()}
+              disabled={startCall.isPending}
             >
-              Отправить снова
+              {startCall.isPending ? 'Подготовка…' : 'Получить новый номер'}
             </button>
-            <button
-              className="button button--ghost"
-              type="button"
-              onClick={() => setPhoneStep('phone')}
-            >
+            <button className="button button--ghost" type="button" onClick={restart}>
               Изменить номер
             </button>
           </div>
-        </form>
+        </div>
       )}
 
       {phoneStep === 'register' && (

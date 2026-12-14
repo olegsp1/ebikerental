@@ -20,33 +20,39 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task PhoneAuth_RequestAndVerify_RequiresRegistrationForNewPhone()
+    public async Task PhoneAuth_CallConfirmed_RequiresRegistrationForNewPhone()
     {
         var repository = new FakeAuthRepository();
-        var tokens = new FakeTokenIssuer();
+        var verifier = new FakeCallVerifier();
         var service = new PhoneAuthService(
             repository,
-            tokens,
-            new FixedCodeGenerator("1234"),
-            new NoOpSmsSender(),
-            new PhoneAuthOptions { TestCode = "1234", ExposeTestCode = true },
+            new FakeTokenIssuer(),
+            verifier,
+            new PhoneAuthOptions { CallTtlMinutes = 5 },
             TimeProvider.System);
 
-        var requested = await service.RequestCodeAsync("8 900 000-00-00");
+        var started = await service.StartCallVerificationAsync("8 900 000-00-00", "127.0.0.1");
 
-        Assert.Equal("1234", requested.TestCode);
-        var storedCode = Assert.Single(repository.Codes);
-        Assert.Equal("+79000000000", storedCode.Phone);
-        Assert.NotEqual("1234", storedCode.CodeHash);
+        Assert.Equal("+79000000000", started.CallPhone);
+        Assert.Equal("+79000000000", verifier.LastPhone);
+        Assert.Equal("127.0.0.1", verifier.LastIpAddress);
+        var stored = Assert.Single(repository.Calls);
+        Assert.Equal("+79000000000", stored.Phone);
+        Assert.Equal("check-1", stored.ProviderCheckId);
+        Assert.Null(stored.ConfirmedAt);
 
-        await Assert.ThrowsAsync<AuthException>(
-            () => service.VerifyCodeAsync("+7 900 000-00-00", "0000"));
+        var pending = await service.GetCallVerificationAsync(stored.Id);
+        Assert.Equal(PhoneVerificationStatus.Pending, pending.Status);
+        Assert.Null(pending.Session);
+        Assert.Null(pending.RegistrationToken);
 
-        var verified = await service.VerifyCodeAsync("+7 900 000-00-00", "1234");
+        verifier.State = PhoneCallState.Confirmed;
+        var verified = await service.GetCallVerificationAsync(stored.Id);
 
         Assert.Equal(PhoneVerificationStatus.RegistrationRequired, verified.Status);
         Assert.Null(verified.Session);
         Assert.Equal("reg:+79000000000", verified.RegistrationToken);
+        Assert.NotNull(stored.ConsumedAt);
 
         var session = await service.RegisterAsync(
             verified.RegistrationToken,
@@ -59,6 +65,10 @@ public sealed class AuthServiceTests
         Assert.Equal("Иванов", user.LastName);
         Assert.Equal("Пётр", user.FirstName);
         Assert.Equal(UserStatus.Active, user.Status);
+
+        var consumed = await Assert.ThrowsAsync<AuthException>(
+            () => service.GetCallVerificationAsync(stored.Id));
+        Assert.Equal(404, consumed.StatusCode);
     }
 
     [Fact]
@@ -75,21 +85,73 @@ public sealed class AuthServiceTests
             Status = UserStatus.Active
         });
 
+        var verifier = new FakeCallVerifier { State = PhoneCallState.Confirmed };
         var service = new PhoneAuthService(
             repository,
             new FakeTokenIssuer(),
-            new FixedCodeGenerator("1234"),
-            new NoOpSmsSender(),
-            new PhoneAuthOptions { TestCode = "1234", ExposeTestCode = true },
+            verifier,
+            new PhoneAuthOptions { CallTtlMinutes = 5 },
             TimeProvider.System);
 
-        await service.RequestCodeAsync("+79000000000");
-        var verified = await service.VerifyCodeAsync("+79000000000", "1234");
+        var started = await service.StartCallVerificationAsync("+79000000000");
+        var verified = await service.GetCallVerificationAsync(started.VerificationId);
 
         Assert.Equal(PhoneVerificationStatus.Authenticated, verified.Status);
         Assert.NotNull(verified.Session);
-        Assert.Equal("customer-token", verified.Session.AccessToken);
+        Assert.Equal("customer-token", verified.Session!.AccessToken);
         Assert.Null(verified.RegistrationToken);
+    }
+
+    [Fact]
+    public async Task PhoneAuth_ProviderRejectsCall_ExpiresVerification()
+    {
+        var repository = new FakeAuthRepository();
+        var verifier = new FakeCallVerifier { State = PhoneCallState.Expired };
+        var service = new PhoneAuthService(
+            repository,
+            new FakeTokenIssuer(),
+            verifier,
+            new PhoneAuthOptions { CallTtlMinutes = 5 },
+            TimeProvider.System);
+
+        var started = await service.StartCallVerificationAsync("+79000000000");
+        var expired = await service.GetCallVerificationAsync(started.VerificationId);
+
+        Assert.Equal(PhoneVerificationStatus.Expired, expired.Status);
+        Assert.Null(expired.Session);
+        Assert.Null(expired.RegistrationToken);
+        Assert.NotNull(Assert.Single(repository.Calls).ConsumedAt);
+    }
+
+    [Fact]
+    public async Task PhoneAuth_UnknownVerification_IsNotFound()
+    {
+        var service = new PhoneAuthService(
+            new FakeAuthRepository(),
+            new FakeTokenIssuer(),
+            new FakeCallVerifier(),
+            new PhoneAuthOptions(),
+            TimeProvider.System);
+
+        var exception = await Assert.ThrowsAsync<AuthException>(
+            () => service.GetCallVerificationAsync(Guid.NewGuid()));
+        Assert.Equal("verification_not_found", exception.Code);
+        Assert.Equal(404, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task PhoneAuth_StartCall_RejectsInvalidPhone()
+    {
+        var service = new PhoneAuthService(
+            new FakeAuthRepository(),
+            new FakeTokenIssuer(),
+            new FakeCallVerifier(),
+            new PhoneAuthOptions(),
+            TimeProvider.System);
+
+        var exception = await Assert.ThrowsAsync<AuthException>(
+            () => service.StartCallVerificationAsync("+1 555 000-00-00"));
+        Assert.Equal("invalid_phone", exception.Code);
     }
 
     [Fact]
@@ -184,19 +246,31 @@ public sealed class AuthServiceTests
         Assert.Single(repository.Admins);
     }
 
-    private sealed class FixedCodeGenerator(string code) : ILoginCodeGenerator
+    private sealed class FakeCallVerifier : IPhoneCallVerifier
     {
-        public bool IsTestCode => true;
-        public string Generate() => code;
-    }
+        public string? LastPhone { get; private set; }
+        public string? LastIpAddress { get; private set; }
+        public PhoneCallState State { get; set; } = PhoneCallState.Pending;
 
-    private sealed class NoOpSmsSender : ISmsSender
-    {
-        public Task SendLoginCodeAsync(
+        public Task<PhoneCallChallenge> StartAsync(
             string phone,
-            string code,
+            string? ipAddress,
             CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
+        {
+            LastPhone = phone;
+            LastIpAddress = ipAddress;
+            return Task.FromResult(new PhoneCallChallenge(
+                "check-1",
+                phone,
+                phone,
+                null,
+                null));
+        }
+
+        public Task<PhoneCallState> GetStateAsync(
+            string providerCheckId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(State);
     }
 
     private sealed class FakeTokenIssuer : IAuthTokenIssuer
@@ -236,7 +310,7 @@ public sealed class AuthServiceTests
     {
         public List<User> Users { get; } = [];
         public List<AdminAccount> Admins { get; } = [];
-        public List<PhoneLoginCode> Codes { get; } = [];
+        public List<PhoneCallVerification> Calls { get; } = [];
 
         public Task<User?> FindUserByPhoneAsync(
             string phone,
@@ -252,33 +326,29 @@ public sealed class AuthServiceTests
             CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<AdminAccount>>(Admins);
 
-        public Task<PhoneLoginCode?> GetActiveCodeAsync(
-            string phone,
-            DateTimeOffset now,
+        public Task<PhoneCallVerification?> GetPhoneCallVerificationAsync(
+            Guid id,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(Codes
-                .Where(x => x.Phone == phone && x.ConsumedAt is null && x.ExpiresAt > now)
-                .OrderByDescending(x => x.CreatedAt)
-                .FirstOrDefault());
+            => Task.FromResult(Calls.FirstOrDefault(x => x.Id == id));
 
-        public Task InvalidateActiveCodesAsync(
+        public Task InvalidateActivePhoneCallVerificationsAsync(
             string phone,
             DateTimeOffset now,
             CancellationToken cancellationToken = default)
         {
-            foreach (var code in Codes.Where(x => x.Phone == phone && x.ConsumedAt is null))
+            foreach (var call in Calls.Where(x => x.Phone == phone && x.ConsumedAt is null))
             {
-                code.ConsumedAt = now;
+                call.ConsumedAt = now;
             }
 
             return Task.CompletedTask;
         }
 
-        public Task AddPhoneCodeAsync(
-            PhoneLoginCode code,
+        public Task AddPhoneCallVerificationAsync(
+            PhoneCallVerification verification,
             CancellationToken cancellationToken = default)
         {
-            Codes.Add(code);
+            Calls.Add(verification);
             return Task.CompletedTask;
         }
 

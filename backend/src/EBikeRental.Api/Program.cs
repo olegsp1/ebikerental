@@ -9,6 +9,7 @@ using EBikeRental.Application.Shop;
 using EBikeRental.Infrastructure;
 using EBikeRental.Infrastructure.Configuration;
 using EBikeRental.Infrastructure.Payments;
+using EBikeRental.Infrastructure.SmsRu;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
@@ -155,6 +156,18 @@ if (app.Environment.IsDevelopment())
         tbankOptions.SandboxEmulator
             ? "using the development emulator"
             : string.IsNullOrWhiteSpace(tbankOptions.TerminalKey)
+                ? "not configured"
+                : "configured");
+
+    var smsRuOptions = builder.Configuration
+        .GetSection(SmsRuOptions.SectionName)
+        .Get<SmsRuOptions>() ?? new SmsRuOptions();
+
+    app.Logger.LogInformation(
+        "Phone call verification (sms.ru) is {Status}.",
+        smsRuOptions.Emulator
+            ? "using the development emulator"
+            : string.IsNullOrWhiteSpace(smsRuOptions.ApiId)
                 ? "not configured"
                 : "configured");
 }

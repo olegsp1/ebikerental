@@ -7,12 +7,18 @@ public sealed record AuthSession(
     string DisplayName,
     string? AdminRole = null);
 
-public sealed record PhoneCodeRequestResult(
-    DateTimeOffset ExpiresAt,
-    string? TestCode);
+public sealed record PhoneCallStartResult(
+    Guid VerificationId,
+    string CallPhone,
+    string CallPhonePretty,
+    string? CallPhone2,
+    string? CallPhone2Pretty,
+    DateTimeOffset ExpiresAt);
 
 public enum PhoneVerificationStatus
 {
+    Pending,
+    Expired,
     Authenticated,
     RegistrationRequired
 }

@@ -9,7 +9,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<BikePhoto> BikePhotos => Set<BikePhoto>();
     public DbSet<User> Users => Set<User>();
     public DbSet<AdminAccount> AdminAccounts => Set<AdminAccount>();
-    public DbSet<PhoneLoginCode> PhoneLoginCodes => Set<PhoneLoginCode>();
+    public DbSet<PhoneCallVerification> PhoneCallVerifications => Set<PhoneCallVerification>();
     public DbSet<UserVerification> UserVerifications => Set<UserVerification>();
     public DbSet<UserSensitive> UserSensitives => Set<UserSensitive>();
     public DbSet<LegalDocument> LegalDocuments => Set<LegalDocument>();

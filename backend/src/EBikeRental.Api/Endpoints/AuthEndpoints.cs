@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using EBikeRental.Api.Contracts;
 using EBikeRental.Application.Auth;
@@ -10,58 +11,64 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/auth").WithTags("Auth");
 
-        group.MapPost("/phone/request-code", async (
-            RequestPhoneCodeRequest request,
+        group.MapPost("/phone/call", async (
+            StartPhoneCallRequest request,
             PhoneAuthService service,
+            HttpContext httpContext,
             CancellationToken cancellationToken) =>
         {
             try
             {
-                var result = await service.RequestCodeAsync(request.Phone, cancellationToken);
-                return Results.Ok(new RequestPhoneCodeResponse(result.ExpiresAt, result.TestCode));
-            }
-            catch (AuthException exception)
-            {
-                return Error(exception);
-            }
-        })
-        .WithName("RequestPhoneCode")
-        .Produces<RequestPhoneCodeResponse>()
-        .Produces<AuthErrorResponse>(StatusCodes.Status400BadRequest);
-
-        group.MapPost("/phone/verify", async (
-            VerifyPhoneCodeRequest request,
-            PhoneAuthService service,
-            CancellationToken cancellationToken) =>
-        {
-            try
-            {
-                var result = await service.VerifyCodeAsync(
+                var result = await service.StartCallVerificationAsync(
                     request.Phone,
-                    request.Code,
+                    httpContext.Connection.RemoteIpAddress?.ToString(),
                     cancellationToken);
 
-                return Results.Ok(VerifyPhoneCodeResponse.FromResult(result));
+                return Results.Ok(StartPhoneCallResponse.FromResult(result));
             }
             catch (AuthException exception)
             {
                 return Error(exception);
             }
         })
-        .WithName("VerifyPhoneCode")
-        .Produces<VerifyPhoneCodeResponse>()
-        .Produces<AuthErrorResponse>(StatusCodes.Status400BadRequest);
+        .WithName("StartPhoneCallVerification")
+        .Produces<StartPhoneCallResponse>()
+        .Produces<AuthErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<AuthErrorResponse>(StatusCodes.Status503ServiceUnavailable);
+
+        group.MapGet("/phone/call/{verificationId:guid}", async (
+            Guid verificationId,
+            PhoneAuthService service,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var result = await service.GetCallVerificationAsync(
+                    verificationId,
+                    cancellationToken);
+
+                return Results.Ok(PhoneCallStatusResponse.FromResult(result));
+            }
+            catch (AuthException exception)
+            {
+                return Error(exception);
+            }
+        })
+        .WithName("GetPhoneCallVerification")
+        .Produces<PhoneCallStatusResponse>()
+        .Produces<AuthErrorResponse>(StatusCodes.Status404NotFound)
+        .Produces<AuthErrorResponse>(StatusCodes.Status503ServiceUnavailable);
 
         group.MapPost("/phone/register", async (
             RegisterPhoneRequest request,
             PhoneAuthService service,
             CancellationToken cancellationToken) =>
         {
-            if (request.BirthDate is null)
+            if (!TryParseBirthDate(request.BirthDate, out var birthDate))
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    ["birthDate"] = ["Укажите дату рождения."]
+                    ["birthDate"] = ["Укажите корректную дату рождения."]
                 });
             }
 
@@ -73,7 +80,7 @@ public static class AuthEndpoints
                         request.LastName ?? string.Empty,
                         request.FirstName ?? string.Empty,
                         request.MiddleName,
-                        request.BirthDate.Value),
+                        birthDate),
                     cancellationToken);
 
                 return Results.Ok(AuthSessionResponse.FromSession(session));
@@ -132,4 +139,20 @@ public static class AuthEndpoints
         => Results.Json(
             new AuthErrorResponse(exception.Code, exception.Message),
             statusCode: exception.StatusCode);
+
+    /// <summary>
+    /// The UI always sends <c>yyyy-MM-dd</c>. Parsing the string here keeps an empty
+    /// value a validation error instead of a JSON binding failure (HTTP 500).
+    /// </summary>
+    private static bool TryParseBirthDate(string? value, out DateOnly birthDate)
+    {
+        birthDate = default;
+        return !string.IsNullOrWhiteSpace(value)
+            && DateOnly.TryParseExact(
+                value.Trim(),
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out birthDate);
+    }
 }

@@ -34,18 +34,24 @@ CREATE TABLE admin_accounts (
     last_login_at   timestamptz
 );
 
--- Одноразовые коды входа клиента по телефону. Хранится только SHA-256 хэш,
--- сам код отправляет внешний SMS-провайдер (сейчас — тестовый генератор).
-CREATE TABLE phone_login_codes (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    phone           varchar(20) NOT NULL,
-    code_hash       char(64) NOT NULL,
-    attempts        smallint NOT NULL DEFAULT 0,
-    expires_at      timestamptz NOT NULL,
-    consumed_at     timestamptz,
-    created_at      timestamptz NOT NULL DEFAULT now()
+-- Подтверждение телефона клиента звонком с его номера (sms.ru callcheck).
+-- provider_check_id — идентификатор проверки у провайдера, номера для звонка
+-- выдаются на каждую проверку и не переиспользуются между клиентами.
+CREATE TABLE phone_call_verifications (
+    id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone               varchar(20) NOT NULL,
+    provider_check_id   varchar(100) NOT NULL,
+    call_phone          varchar(20) NOT NULL,
+    call_phone_pretty   varchar(40) NOT NULL,
+    call_phone2         varchar(20),
+    call_phone2_pretty  varchar(40),
+    expires_at          timestamptz NOT NULL,
+    confirmed_at        timestamptz,
+    consumed_at         timestamptz,
+    created_at          timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_phone_login_codes_phone ON phone_login_codes(phone, created_at DESC);
+CREATE INDEX idx_phone_call_verifications_phone
+    ON phone_call_verifications(phone, created_at DESC);
 
 -- Верификация личности: храним факт, а не копии документов
 CREATE TABLE user_verifications (

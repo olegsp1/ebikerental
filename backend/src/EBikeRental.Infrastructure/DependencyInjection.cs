@@ -8,6 +8,7 @@ using EBikeRental.Infrastructure.Persistence;
 using EBikeRental.Infrastructure.Persistence.Repositories;
 using EBikeRental.Infrastructure.Podpislon;
 using EBikeRental.Infrastructure.QrCodes;
+using EBikeRental.Infrastructure.SmsRu;
 using EBikeRental.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -59,6 +60,12 @@ public static class DependencyInjection
             .GetSection(RentalsOptions.SectionName)
             .Get<RentalsOptions>() ?? new RentalsOptions();
 
+        var smsRuOptions = configuration
+            .GetSection(SmsRuOptions.SectionName)
+            .Get<SmsRuOptions>() ?? new SmsRuOptions();
+
+        ValidateSmsRuOptions(smsRuOptions);
+
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IBikeRepository, BikeRepository>();
         services.AddScoped<IAuthRepository, AuthRepository>();
@@ -86,8 +93,12 @@ public static class DependencyInjection
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<IAuthTokenIssuer, JwtTokenIssuer>();
-        services.AddSingleton<ILoginCodeGenerator, TestLoginCodeGenerator>();
-        services.AddSingleton<ISmsSender, LoggingSmsSender>();
+        services.AddSingleton(smsRuOptions);
+        services.AddHttpClient<IPhoneCallVerifier, SmsRuCallClient>(client =>
+        {
+            client.BaseAddress = new Uri(smsRuOptions.BaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(smsRuOptions.TimeoutSeconds);
+        });
 
         return services;
     }
@@ -107,17 +118,26 @@ public static class DependencyInjection
                 "Auth:Jwt:SigningKey must be at least 32 bytes (256 bits).");
         }
 
-        if (options.Phone.CodeTtlMinutes <= 0 || options.Phone.MaxCodeAttempts <= 0)
+        if (options.Phone.CallTtlMinutes <= 0)
         {
             throw new InvalidOperationException(
-                "Auth:Phone:CodeTtlMinutes and Auth:Phone:MaxCodeAttempts must be positive.");
+                "Auth:Phone:CallTtlMinutes must be positive.");
+        }
+    }
+
+    private static void ValidateSmsRuOptions(SmsRuOptions options)
+    {
+        if (!options.Emulator && string.IsNullOrWhiteSpace(options.ApiId))
+        {
+            throw new InvalidOperationException(
+                "SmsRu:ApiId is not configured. Set SmsRu__ApiId or enable " +
+                "SmsRu:Emulator for local development.");
         }
 
-        if (string.IsNullOrWhiteSpace(options.Phone.TestCode))
+        if (options.TimeoutSeconds <= 0)
         {
             throw new InvalidOperationException(
-                "Auth:Phone:TestCode is not configured. The development SMS stub " +
-                "must be replaced with a real provider before running without a test code.");
+                "SmsRu:TimeoutSeconds must be positive.");
         }
     }
 }

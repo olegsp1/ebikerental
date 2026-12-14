@@ -18,13 +18,19 @@ export interface AuthMe {
   adminRole?: AdminRole | null
 }
 
-export interface PhoneCodeResponse {
+export interface PhoneCallStartResponse {
+  verificationId: string
+  callPhone: string
+  callPhonePretty: string
+  callPhone2: string | null
+  callPhone2Pretty: string | null
   expiresAt: string
-  testCode: string | null
 }
 
-export interface PhoneVerificationResponse {
-  status: 'authenticated' | 'registration_required'
+export type PhoneCallStatus = 'pending' | 'authenticated' | 'registration_required' | 'expired'
+
+export interface PhoneCallStatusResponse {
+  status: PhoneCallStatus
   session: AuthSession | null
   registrationToken: string | null
 }

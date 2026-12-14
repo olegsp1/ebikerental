@@ -2,22 +2,40 @@ using EBikeRental.Application.Auth;
 
 namespace EBikeRental.Api.Contracts;
 
-public sealed record RequestPhoneCodeRequest(string? Phone);
+public sealed record StartPhoneCallRequest(string? Phone);
 
-public sealed record RequestPhoneCodeResponse(DateTimeOffset ExpiresAt, string? TestCode);
+public sealed record StartPhoneCallResponse(
+    Guid VerificationId,
+    string CallPhone,
+    string CallPhonePretty,
+    string? CallPhone2,
+    string? CallPhone2Pretty,
+    DateTimeOffset ExpiresAt)
+{
+    public static StartPhoneCallResponse FromResult(PhoneCallStartResult result)
+        => new(
+            result.VerificationId,
+            result.CallPhone,
+            result.CallPhonePretty,
+            result.CallPhone2,
+            result.CallPhone2Pretty,
+            result.ExpiresAt);
+}
 
-public sealed record VerifyPhoneCodeRequest(string? Phone, string? Code);
-
-public sealed record VerifyPhoneCodeResponse(
+public sealed record PhoneCallStatusResponse(
     string Status,
     AuthSessionResponse? Session,
     string? RegistrationToken)
 {
-    public static VerifyPhoneCodeResponse FromResult(PhoneVerificationResult result)
+    public static PhoneCallStatusResponse FromResult(PhoneVerificationResult result)
         => new(
-            result.Status == PhoneVerificationStatus.Authenticated
-                ? "authenticated"
-                : "registration_required",
+            result.Status switch
+            {
+                PhoneVerificationStatus.Authenticated => "authenticated",
+                PhoneVerificationStatus.RegistrationRequired => "registration_required",
+                PhoneVerificationStatus.Expired => "expired",
+                _ => "pending"
+            },
             result.Session is null ? null : AuthSessionResponse.FromSession(result.Session),
             result.RegistrationToken);
 }
@@ -27,7 +45,7 @@ public sealed record RegisterPhoneRequest(
     string? LastName,
     string? FirstName,
     string? MiddleName,
-    DateOnly? BirthDate);
+    string? BirthDate);
 
 public sealed record AdminCreateRequest(string? Login, string? Password);
 

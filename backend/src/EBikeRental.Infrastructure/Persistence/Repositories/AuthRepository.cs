@@ -23,30 +23,26 @@ public sealed class AuthRepository(AppDbContext db) : IAuthRepository
             .OrderBy(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
 
-    public Task<PhoneLoginCode?> GetActiveCodeAsync(
-        string phone,
-        DateTimeOffset now,
+    public Task<PhoneCallVerification?> GetPhoneCallVerificationAsync(
+        Guid id,
         CancellationToken cancellationToken = default)
-        => db.PhoneLoginCodes
-            .Where(x => x.Phone == phone && x.ConsumedAt == null && x.ExpiresAt > now)
-            .OrderByDescending(x => x.CreatedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+        => db.PhoneCallVerifications.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
-    public async Task InvalidateActiveCodesAsync(
+    public async Task InvalidateActivePhoneCallVerificationsAsync(
         string phone,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
-        => await db.PhoneLoginCodes
+        => await db.PhoneCallVerifications
             .Where(x => x.Phone == phone && x.ConsumedAt == null)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(x => x.ConsumedAt, now),
                 cancellationToken);
 
-    public Task AddPhoneCodeAsync(
-        PhoneLoginCode code,
+    public Task AddPhoneCallVerificationAsync(
+        PhoneCallVerification verification,
         CancellationToken cancellationToken = default)
     {
-        db.PhoneLoginCodes.Add(code);
+        db.PhoneCallVerifications.Add(verification);
         return Task.CompletedTask;
     }
 
