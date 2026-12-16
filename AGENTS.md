@@ -76,9 +76,13 @@
   `sortOrder`, and the first item is the catalog cover.
 - Product cards publish acquiring-application data: `bikes.description`,
   `country_of_origin`, `warranty_info`, `service_life`, `safety_rules` are edited in the
-  admin bike form and rendered on `/bikes/:id`. Seller requisites, contacts and purchase
-  terms come from `ShopOptions` (`Shop:*` configuration) through the public
-  `GET /api/shop`; do not hardcode them in the UI.
+  admin bike form and rendered on `/bikes/:id`. Seller requisites, contacts, purchase
+  terms and the public offer, rental rules and privacy policy texts come from
+  `ShopOptions` (`Shop:*` configuration) through the public `GET /api/shop`; do not
+  hardcode them in the UI. Requisites and links to `/offer` and `/privacy` are rendered by
+  `src/features/shop/ShopFooter.tsx` in the site footer; `src/pages/OfferPage.tsx` and
+  `src/pages/PrivacyPage.tsx` render the legal documents using the shared
+  `src/features/shop/SellerRequisites.tsx` block.
 - Authentication lives in `Application/Auth` (use cases and boundaries) and
   `Infrastructure/Auth` (JWT, PBKDF2).
   Customer access tokens use role
@@ -152,9 +156,9 @@
 - Keep amounts in kopecks in data/types; format rubles only when rendering.
 - Add routes in `src/app/router.tsx`, screens in `src/pages`, reusable domain components
   in `src/features/<feature>`. Bike cards use `photos[0]` as the cover and link to the
-  detail route `/bikes/:id`; the detail page shows the gallery, all specifications, the
-  acquiring product-card fields and the seller/terms block
-  `src/features/shop/ShopInfoPanel.tsx`.
+  detail route `/bikes/:id`; the detail page shows the gallery, all specifications and
+  the acquiring product-card fields. Seller requisites live in the site footer
+  (`src/features/shop/ShopFooter.tsx`), not on the product card.
 - TypeScript uses `verbatimModuleSyntax`: use `import type` for type-only imports.
   Linting is oxlint, not ESLint.
 - Auth state lives in `src/features/auth`; tokens are attached by `src/api/client.ts`

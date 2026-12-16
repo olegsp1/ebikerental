@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { formatRubles, statusLabels } from '../features/bikes/bikeDisplay'
 import { useBike } from '../features/bikes/useBikes'
-import { ShopInfoPanel } from '../features/shop/ShopInfoPanel'
 
 export function BikeDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -124,8 +123,6 @@ export function BikeDetailPage() {
           )}
         </div>
       </div>
-
-      <ShopInfoPanel />
     </section>
   )
 }

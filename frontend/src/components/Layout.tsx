@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../features/auth/authContext'
+import { ShopFooter } from '../features/shop/ShopFooter'
 
 const baseNavItems: Array<{ to: string; label: string; end?: boolean }> = [
   { to: '/', label: 'Главная', end: true },
@@ -53,7 +54,7 @@ export function Layout() {
       <main className="main">
         <Outlet />
       </main>
-      <footer className="footer muted">eBikeRental · аренда электровелосипедов</footer>
+      <ShopFooter />
     </div>
   )
 }

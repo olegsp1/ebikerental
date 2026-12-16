@@ -9,6 +9,8 @@ import { BikesPage } from '../pages/BikesPage'
 import { HomePage } from '../pages/HomePage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
+import { OfferPage } from '../pages/OfferPage'
+import { PrivacyPage } from '../pages/PrivacyPage'
 
 export const router = createBrowserRouter([
   {
@@ -18,6 +20,8 @@ export const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: 'bikes', element: <BikesPage /> },
       { path: 'bikes/:id', element: <BikeDetailPage /> },
+      { path: 'offer', element: <OfferPage /> },
+      { path: 'privacy', element: <PrivacyPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'admin/login', element: <AdminLoginPage /> },
       {
