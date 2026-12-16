@@ -7,7 +7,6 @@ export interface ShopInfo {
   returnAddress: string
   phone: string
   email: string
-  workingHours: string
   site: string
   privacyPolicyText: string
   offerText: string

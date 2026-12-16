@@ -18,7 +18,6 @@ public sealed class ShopOptions
     public string ReturnAddress { get; set; } = string.Empty;
     public string Phone { get; set; } = "8 800 555-35-35";
     public string Email { get; set; } = "80050@mail.ru";
-    public string WorkingHours { get; set; } = "ежедневно с 10:00 до 20:00";
 
     public string Site { get; set; } = "ebikerental.ru";
 

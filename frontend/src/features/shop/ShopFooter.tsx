@@ -27,8 +27,6 @@ export function ShopFooter() {
               <a href={`tel:${shop.phone.replace(/[^+\d]/g, '')}`}>{shop.phone}</a>
               {' · '}
               <a href={`mailto:${shop.email}`}>{shop.email}</a>
-              {' · '}
-              {shop.workingHours}
             </p>
             <p>
               <a href={toHref(shop.site)} target="_blank" rel="noreferrer">

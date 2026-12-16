@@ -32,10 +32,6 @@ export function SellerRequisites({ shop }: { shop: ShopInfo }) {
         </div>
       )}
       <div>
-        <dt>Режим работы</dt>
-        <dd>{shop.workingHours}</dd>
-      </div>
-      <div>
         <dt>Телефон</dt>
         <dd>
           <a href={`tel:${shop.phone.replace(/[^+\d]/g, '')}`}>{shop.phone}</a>
