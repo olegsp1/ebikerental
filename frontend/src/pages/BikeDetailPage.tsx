@@ -28,26 +28,43 @@ export function BikeDetailPage() {
   const activePhoto =
     bike.photos.find((photo) => photo.id === activePhotoId) ?? bike.photos[0]
 
-  const specs: Array<[string, string]> = [
-    ['Инвентарный номер', bike.inventoryNo],
-    ['Серийный номер', bike.serialNo ?? '—'],
-    ['Размер колёс', bike.wheelSizeIn != null ? `${bike.wheelSizeIn}"` : '—'],
-    ['Тормоза', bike.brakes ?? '—'],
-    ['Привод', bike.drive ?? '—'],
-    ['Максимальная скорость', bike.maxSpeedKmh != null ? `${bike.maxSpeedKmh} км/ч` : '—'],
-    ['Батарея', bike.battery ?? '—'],
-    ['Элементы батареи', bike.batteryCells ?? '—'],
-    ['Полная зарядка', bike.fullChargeHours != null ? `${bike.fullChargeHours} ч` : '—'],
-    ['Пробег на 2 АКБ', bike.rangeTwoBatteriesKm != null ? `${bike.rangeTwoBatteriesKm} км` : '—'],
-    ['Вес без батареи', bike.weightWithoutBatteryKg != null ? `${bike.weightWithoutBatteryKg} кг` : '—'],
-    ['Вес с батареей', bike.weightWithBatteryKg != null ? `${bike.weightWithBatteryKg} кг` : '—'],
-    ['Макс. нагрузка', bike.maxLoadKg != null ? `${bike.maxLoadKg} кг` : '—'],
-    ['Защита от влаги и пыли', bike.ingressProtection ?? '—'],
-    ['Тип подножки', bike.standType ?? '—'],
-    ['Страна-производитель', bike.countryOfOrigin ?? '—'],
-    ['Гарантия', bike.warrantyInfo ?? '—'],
-    ['Срок службы', bike.serviceLife ?? '—'],
-  ]
+  const specs: Array<[string, string]> = []
+  const addSpec = (
+    label: string,
+    value: string | number | null | undefined,
+    unit = '',
+  ) => {
+    if (value == null) {
+      return
+    }
+    const text = String(value).trim()
+    if (!text) {
+      return
+    }
+    specs.push([label, `${text}${unit}`])
+  }
+
+  addSpec('Инвентарный номер', bike.inventoryNo)
+  addSpec('Серийный номер', bike.serialNo)
+  addSpec('Размер колёс', bike.wheelSizeIn, '"')
+  addSpec('Тормоза', bike.brakes)
+  addSpec('Привод', bike.drive)
+  addSpec('Максимальная скорость', bike.maxSpeedKmh, ' км/ч')
+  addSpec('Батарея', bike.battery)
+  addSpec('Элементы батареи', bike.batteryCells)
+  addSpec('Полная зарядка', bike.fullChargeHours, ' ч')
+  addSpec('Пробег на 2 АКБ', bike.rangeTwoBatteriesKm, ' км')
+  addSpec('Вес без батареи', bike.weightWithoutBatteryKg, ' кг')
+  addSpec('Вес с батареей', bike.weightWithBatteryKg, ' кг')
+  addSpec('Макс. нагрузка', bike.maxLoadKg, ' кг')
+  addSpec('Защита от влаги и пыли', bike.ingressProtection)
+  addSpec('Тип подножки', bike.standType)
+  addSpec('Страна-производитель', bike.countryOfOrigin)
+  addSpec('Гарантия', bike.warrantyInfo)
+  addSpec('Срок службы', bike.serviceLife)
+
+  const description = bike.description?.trim()
+  const safetyRules = bike.safetyRules?.trim()
 
   return (
     <section className="bike-detail">
@@ -102,23 +119,25 @@ export function BikeDetailPage() {
 
           <p className="muted">Залог: {formatRubles(bike.depositKop)}</p>
 
-          {bike.description && (
-            <p className="bike-detail__description">{bike.description}</p>
+          {description && (
+            <p className="bike-detail__description">{description}</p>
           )}
 
-          <dl className="specs specs--detail">
-            {specs.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+          {specs.length > 0 && (
+            <dl className="specs specs--detail">
+              {specs.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
 
-          {bike.safetyRules && (
+          {safetyRules && (
             <div className="bike-detail__rules">
               <h2>Правила безопасного использования</h2>
-              <p>{bike.safetyRules}</p>
+              <p>{safetyRules}</p>
             </div>
           )}
         </div>

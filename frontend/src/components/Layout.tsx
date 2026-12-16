@@ -4,7 +4,7 @@ import { ShopFooter } from '../features/shop/ShopFooter'
 
 const baseNavItems: Array<{ to: string; label: string; end?: boolean }> = [
   { to: '/', label: 'Главная', end: true },
-  { to: '/bikes', label: 'Велосипеды' },
+  { to: '/bikes', label: 'Электровелосипеды' },
 ]
 
 export function Layout() {
