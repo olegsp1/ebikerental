@@ -28,6 +28,20 @@ public interface IRentalDealService
         Guid id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Finds a deal by the acquiring payment id (the T-Bank <c>OrderId</c>).
+    /// </summary>
+    Task<RentalDealView?> GetByPaymentIdAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Confirms the acquiring payment with the given id.
+    /// </summary>
+    Task<RentalDealView?> ConfirmPaymentByPaymentIdAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default);
+
     Task<RentalDealView?> ReplaceContractAsync(
         Guid id,
         byte[] content,
@@ -297,6 +311,46 @@ public sealed class RentalDealService(
                 "payment_missing",
                 "У сделки нет платежа.",
                 409);
+        }
+
+        if (payment.Status == PaymentStatus.Pending)
+        {
+            payment.Status = PaymentStatus.Succeeded;
+            payment.PaidAt = clock.GetUtcNow();
+            await rentals.SaveChangesAsync(cancellationToken);
+        }
+
+        return ToView(rental, payment, rental.ContractDocument);
+    }
+
+    public async Task<RentalDealView?> GetByPaymentIdAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        var payment = await rentals.GetPaymentAsync(paymentId, cancellationToken);
+        if (payment is null)
+        {
+            return null;
+        }
+
+        var rental = await rentals.GetRentalAsync(payment.RentalId, cancellationToken);
+        return rental is null ? null : ToView(rental, payment, rental.ContractDocument);
+    }
+
+    public async Task<RentalDealView?> ConfirmPaymentByPaymentIdAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        var payment = await rentals.GetPaymentAsync(paymentId, cancellationToken);
+        if (payment is null)
+        {
+            return null;
+        }
+
+        var rental = await rentals.GetRentalAsync(payment.RentalId, cancellationToken);
+        if (rental is null)
+        {
+            return null;
         }
 
         if (payment.Status == PaymentStatus.Pending)

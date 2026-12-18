@@ -1,4 +1,4 @@
-export type BikeStatus = 'available' | 'rented' | 'service' | 'lost' | 'retired'
+export type BikeStatus = 'available' | 'rented' | 'service'
 
 export interface BikePhoto {
   id: string

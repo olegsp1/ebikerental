@@ -29,10 +29,20 @@ public static class DocumentEndpoints
             IDocumentSigningService service,
             CancellationToken cancellationToken) =>
         {
-            var documents = await service.GetAllAsync(cancellationToken);
+            var documents = await service.GetVisibleAsync(cancellationToken);
             return Results.Ok(documents.Select(SignableDocumentResponse.FromView));
         })
         .WithName("GetDocuments")
+        .Produces<IEnumerable<SignableDocumentResponse>>();
+
+        adminGroup.MapGet("/documents/hidden", async (
+            IDocumentSigningService service,
+            CancellationToken cancellationToken) =>
+        {
+            var documents = await service.GetHiddenAsync(cancellationToken);
+            return Results.Ok(documents.Select(SignableDocumentResponse.FromView));
+        })
+        .WithName("GetHiddenDocuments")
         .Produces<IEnumerable<SignableDocumentResponse>>();
 
         adminGroup.MapPost("/documents", async (

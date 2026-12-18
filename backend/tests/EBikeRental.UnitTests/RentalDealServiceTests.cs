@@ -125,6 +125,24 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
+    public async Task GetAndConfirmByPaymentId_ResolveDealByAcquiringOrderId()
+    {
+        var fixture = new Fixture();
+        var (rental, payment) = fixture.AddPendingDeal();
+
+        var found = await fixture.Service.GetByPaymentIdAsync(payment.Id);
+        Assert.NotNull(found);
+        Assert.Equal(rental.Id, found!.Id);
+        Assert.Equal("pending", found.PaymentStatus);
+
+        var confirmed = await fixture.Service.ConfirmPaymentByPaymentIdAsync(payment.Id);
+        Assert.NotNull(confirmed);
+        Assert.Equal("succeeded", confirmed!.PaymentStatus);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.NotNull(payment.PaidAt);
+    }
+
+    [Fact]
     public async Task SubmitContractAsync_AfterPayment_SubmitsDraft()
     {
         var fixture = new Fixture();
@@ -428,6 +446,11 @@ public sealed class RentalDealServiceTests
             => Task.FromResult<IReadOnlyList<Rental>>(
                 Rentals.Where(rental => rental.UserId == userId).ToList());
 
+        public Task<Payment?> GetPaymentAsync(
+            Guid paymentId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Payments.FirstOrDefault(payment => payment.Id == paymentId));
+
         public Task<Payment?> GetLatestPaymentAsync(
             Guid rentalId,
             CancellationToken cancellationToken = default)
@@ -546,7 +569,11 @@ public sealed class RentalDealServiceTests
             return Task.FromResult(document is not null && Drafts.Remove(document));
         }
 
-        public Task<IReadOnlyList<SignableDocumentView>> GetAllAsync(
+        public Task<IReadOnlyList<SignableDocumentView>> GetVisibleAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<SignableDocumentView>>([]);
+
+        public Task<IReadOnlyList<SignableDocumentView>> GetHiddenAsync(
             CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<SignableDocumentView>>([]);
 

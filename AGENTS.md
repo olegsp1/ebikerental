@@ -28,6 +28,8 @@
 - Apply the phone-call verification migration (adds `phone_call_verifications`, drops
   `phone_login_codes`) to an existing DB:
   `Get-Content -Raw db/migrations/20261214_add_phone_call_verifications.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the migration removing obsolete bike statuses `lost`/`retired` to an existing DB:
+  `Get-Content -Raw db/migrations/20261218_remove_lost_retired_bike_statuses.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -61,7 +63,9 @@
 - `bd.sql` is a bootstrap script, not a migration. On an initialized database add a
   separate SQL migration; do not make `bd.sql` re-runnable or edit applied schema in place.
 - Money is integer kopecks (`*_kop`). Convert to rubles only in the API/UI display layer.
-- `GET /api/bikes` returns only `available` bikes. `/api/admin/*` requires the `admin`
+- `GET /api/bikes` returns only `available` bikes; `?includeUnavailable=true` returns
+  the full fleet with available bikes first (used by the public `/bikes` catalog).
+  `/api/admin/*` requires the `admin`
   JWT policy; keep it protected.
 - Development configuration: when `ASPNETCORE_ENVIRONMENT=Development` the API loads a
   repo-root `.env` (`Infrastructure/Configuration/DotEnv.cs`). Real environment variables
@@ -118,7 +122,10 @@
   `signable_documents` row. `POST /api/admin/documents/{id}/refresh` polls the provider,
   saves the signed PDF through `IDocumentStorage`, and writes `document_signatures` plus
   `signing_events` once the status becomes signed. Original and signed PDFs are served by
-  `GET /api/admin/documents/{id}/file` and `.../file?signed=true`.
+  `GET /api/admin/documents/{id}/file` and `.../file?signed=true`. `GET /api/admin/documents`
+  hides unsigned documents created more than 24 hours ago; those are returned by
+  `GET /api/admin/documents/hidden` and shown on the separate admin page
+  `/admin/documents/hidden`. Signed documents always stay in the main list.
 - Document files use `Storage:Documents:RootPath` (`uploads/documents` in development),
   separate from bike photos. Legal template/acceptance rows are auto-created on first use
   because `signable_documents.template_id` and
@@ -140,8 +147,10 @@
 - T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
   Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
   terminal password. `TBank:SandboxEmulator=true` is Development-only and never confirms
-  a payment; the dev-only `POST .../{id}/confirm` simulates success for local testing.
-  Payment status is polled, not webhook-driven.
+  a payment; it issues a link to the dev payment page `GET /api/dev/payments/{orderId}`
+  (base URL from `TBank:EmulatorPaymentUrlBase`), which confirms via
+  `POST /api/dev/payments/{orderId}/pay`. The dev-only `POST .../{id}/confirm` does the
+  same from the admin UI. Payment status is polled, not webhook-driven.
 - Contract rendering: `ContractDocumentGenerator` overlays values onto
   `Documents/Договор проката велосипеда — шаблон.pdf` using PDFsharp (pinned 6.2.0; 6.5.0
   throws a license exception) and the `contract-layout.json` slot map. Tokens may close
@@ -164,11 +173,21 @@
 - Auth state lives in `src/features/auth`; tokens are attached by `src/api/client.ts`
   and persisted in `localStorage` under `ebikerental.auth.session`. Protect routes with
   `RequireAuth`; do not read tokens directly in components.
+- Admin fleet management lives on the separate `/admin/bikes` page
+  (`src/pages/AdminBikesPage.tsx` + `src/features/bikes/AdminBikesSection.tsx`): any
+  admin can read bikes and their rentals (renter, dates, history from
+  `/api/admin/rental-deals`); editing bike data/photos, changing status via
+  `PATCH /api/admin/bikes/{id}/status`, and deleting via `DELETE /api/admin/bikes/{id}`
+  remain `super_admin`. Bike statuses are `available`, `rented` and `service`; bikes with
+  rental history cannot be deleted (409). The link to this page is in `AdminPage.tsx`; the main admin page
+  itself no longer embeds the bike form/list.
 - Admin document signing is rendered by `src/features/documents/AdminDocumentsSection.tsx`
   inside the admin page. It searches existing users, uploads a PDF, sends it to Podpislon,
   refreshes the status, and downloads original/signed files through authenticated blob
-  requests. `AdminAdminsSection.tsx` (main admin only) lists admins and creates
-  document-only managers.
+  requests. The document rows are shared via `AdminDocumentsList.tsx`; hidden contracts
+  (unsigned for more than a day) are rendered on `/admin/documents/hidden` by
+  `src/pages/AdminHiddenDocumentsPage.tsx`. `AdminAdminsSection.tsx` (main admin only)
+  lists admins and creates document-only managers.
 - Rental deals are rendered by `src/features/rentals/AdminRentalDealsSection.tsx`
   (available to every admin, including `manager`) and `AccountRentalsSection.tsx` in the
   customer account. Both use `src/api/rentals.ts` and `RentalDeal` from

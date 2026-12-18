@@ -1,0 +1,28 @@
+import { Link } from 'react-router-dom'
+import { AdminBikesSection } from '../features/bikes/AdminBikesSection'
+
+/**
+ * Separate admin page for the fleet: edit bikes, change availability, delete bikes
+ * without rental history and inspect current/past rentals for each bike.
+ */
+export function AdminBikesPage() {
+  return (
+    <section className="admin-layout">
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">Администрирование</p>
+          <h1>Велосипеды в системе</h1>
+          <p className="muted">
+            Редактируйте карточки, меняйте статус и удаляйте велосипеды без аренд.
+            Здесь же видно, кто и на какие даты арендует велосипед.
+          </p>
+        </div>
+        <Link className="button button--ghost" to="/admin">
+          ← В админку
+        </Link>
+      </div>
+
+      <AdminBikesSection />
+    </section>
+  )
+}

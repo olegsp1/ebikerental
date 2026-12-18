@@ -18,6 +18,12 @@ public sealed class DocumentSigningService(
     private const string PepAgreementVersion = "1.0";
     private const long MaxDocumentBytes = 20 * 1024 * 1024;
 
+    /// <summary>
+    /// Unsigned documents older than this window are hidden from the main admin list and
+    /// shown on the separate hidden-documents page.
+    /// </summary>
+    private static readonly TimeSpan UnsignedVisibilityWindow = TimeSpan.FromHours(24);
+
     public async Task<IReadOnlyList<UserOption>> SearchUsersAsync(
         string? search,
         CancellationToken cancellationToken = default)
@@ -363,18 +369,32 @@ public sealed class DocumentSigningService(
         return true;
     }
 
-    public async Task<IReadOnlyList<SignableDocumentView>> GetAllAsync(
+    public Task<IReadOnlyList<SignableDocumentView>> GetVisibleAsync(
         CancellationToken cancellationToken = default)
+        => GetByVisibilityAsync(hidden: false, cancellationToken);
+
+    public Task<IReadOnlyList<SignableDocumentView>> GetHiddenAsync(
+        CancellationToken cancellationToken = default)
+        => GetByVisibilityAsync(hidden: true, cancellationToken);
+
+    private async Task<IReadOnlyList<SignableDocumentView>> GetByVisibilityAsync(
+        bool hidden,
+        CancellationToken cancellationToken)
     {
         var list = await documents.GetDocumentsAsync(cancellationToken);
+        var cutoff = clock.GetUtcNow() - UnsignedVisibilityWindow;
 
         return list
+            .Where(document => IsHidden(document, cutoff) == hidden)
             .Select(document => new SignableDocumentView(
                 document,
                 document.User,
                 document.Status == DocumentStatus.Signed))
             .ToList();
     }
+
+    private static bool IsHidden(SignableDocument document, DateTimeOffset cutoff)
+        => document.Status != DocumentStatus.Signed && document.CreatedAt < cutoff;
 
     public async Task<SignableDocumentView?> RefreshAsync(
         Guid id,

@@ -32,6 +32,11 @@ public sealed class BikeRepository(AppDbContext db) : IBikeRepository
         return Task.CompletedTask;
     }
 
+    public void Remove(Bike bike) => db.Bikes.Remove(bike);
+
+    public Task<bool> HasRentalsAsync(Guid bikeId, CancellationToken cancellationToken = default)
+        => db.Rentals.AnyAsync(rental => rental.BikeId == bikeId, cancellationToken);
+
     public Task<BikePhoto?> GetPhotoAsync(
         Guid bikeId,
         Guid photoId,

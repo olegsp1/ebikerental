@@ -21,8 +21,22 @@ public static class BikeEndpoints
     {
         var publicGroup = app.MapGroup("/api/bikes").WithTags("Bikes");
 
-        publicGroup.MapGet("/", async (IBikeCatalogService service, CancellationToken cancellationToken) =>
+        publicGroup.MapGet("/", async (
+            bool? includeUnavailable,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
         {
+            if (includeUnavailable == true)
+            {
+                var all = await service.GetAllAsync(cancellationToken);
+                var ordered = all
+                    .OrderBy(bike => StatusRank(bike.Status))
+                    .ThenBy(bike => bike.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(BikeResponse.FromEntity);
+
+                return Results.Ok(ordered);
+            }
+
             var bikes = await service.GetAvailableAsync(cancellationToken);
             return Results.Ok(bikes.Select(BikeResponse.FromEntity));
         })
@@ -113,6 +127,56 @@ public static class BikeEndpoints
         .Produces(StatusCodes.Status404NotFound)
         .ProducesValidationProblem();
 
+        adminGroup.MapPatch("/{id:guid}/status", async (
+            Guid id,
+            UpdateBikeStatusRequest request,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Status) ||
+                !Enum.TryParse<BikeStatus>(request.Status, ignoreCase: true, out var status) ||
+                !Enum.IsDefined(status))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["status"] = ["Unknown bike status."]
+                });
+            }
+
+            var bike = await service.UpdateStatusAsync(id, status, cancellationToken);
+            return bike is null
+                ? Results.NotFound()
+                : Results.Ok(BikeResponse.FromEntity(bike));
+        })
+        .RequireAuthorization("super_admin")
+        .WithName("UpdateBikeStatus")
+        .Produces<BikeResponse>()
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesValidationProblem();
+
+        adminGroup.MapDelete("/{id:guid}", async (
+            Guid id,
+            IBikeCatalogService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.DeleteAsync(id, cancellationToken);
+            return result switch
+            {
+                BikeDeleteResult.Deleted => Results.NoContent(),
+                BikeDeleteResult.NotFound => Results.NotFound(),
+                BikeDeleteResult.HasRentals => Results.Conflict(new
+                {
+                    message = "Нельзя удалить велосипед, по которому есть аренды."
+                }),
+                _ => Results.Problem()
+            };
+        })
+        .RequireAuthorization("super_admin")
+        .WithName("DeleteBike")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status409Conflict);
+
         adminGroup.MapPost("/{id:guid}/photos", async (
             Guid id,
             IFormFile file,
@@ -173,6 +237,14 @@ public static class BikeEndpoints
 
         return app;
     }
+
+    private static int StatusRank(BikeStatus status) => status switch
+    {
+        BikeStatus.Available => 0,
+        BikeStatus.Rented => 1,
+        BikeStatus.Service => 2,
+        _ => 3
+    };
 
     private static Dictionary<string, string[]> Validate(CreateBikeRequest request)
     {

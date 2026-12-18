@@ -142,6 +142,54 @@ public sealed class DocumentSigningServiceTests
             signingEvent => signingEvent.Event == "signed_file_unavailable");
     }
 
+    [Fact]
+    public async Task GetVisibleAndHidden_SplitUnsignedDocumentsOlderThanADay()
+    {
+        var user = CreateUser();
+        var template = CreatePepAgreement();
+        var repository = new FakeDocumentRepository();
+        repository.Users.Add(user);
+        repository.LegalDocuments.Add(template);
+
+        var now = DateTimeOffset.UtcNow;
+
+        var recentPending = CreateDocument(user, template);
+        recentPending.CreatedAt = now.AddHours(-2);
+
+        var oldPending = CreateDocument(user, template);
+        oldPending.CreatedAt = now.AddHours(-30);
+
+        var oldSigned = CreateDocument(user, template);
+        oldSigned.Status = DocumentStatus.Signed;
+        oldSigned.CreatedAt = now.AddDays(-3);
+
+        var oldDraft = CreateDocument(user, template);
+        oldDraft.Status = DocumentStatus.Draft;
+        oldDraft.CreatedAt = now.AddDays(-2);
+
+        repository.Documents.AddRange([recentPending, oldPending, oldSigned, oldDraft]);
+
+        var service = new DocumentSigningService(
+            repository,
+            new FakeDocumentStorage(),
+            new FakePodpislonClient(),
+            TimeProvider.System);
+
+        var visible = await service.GetVisibleAsync();
+        var hidden = await service.GetHiddenAsync();
+
+        Assert.Contains(visible, view => view.Document.Id == recentPending.Id);
+        Assert.Contains(visible, view => view.Document.Id == oldSigned.Id);
+        Assert.True(visible.Single(view => view.Document.Id == oldSigned.Id).HasSignature);
+        Assert.DoesNotContain(visible, view => view.Document.Id == oldPending.Id);
+        Assert.DoesNotContain(visible, view => view.Document.Id == oldDraft.Id);
+
+        Assert.Contains(hidden, view => view.Document.Id == oldPending.Id);
+        Assert.Contains(hidden, view => view.Document.Id == oldDraft.Id);
+        Assert.DoesNotContain(hidden, view => view.Document.Id == recentPending.Id);
+        Assert.DoesNotContain(hidden, view => view.Document.Id == oldSigned.Id);
+    }
+
     private static User CreateUser() => new()
     {
         Id = Guid.NewGuid(),

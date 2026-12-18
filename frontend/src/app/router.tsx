@@ -2,6 +2,8 @@ import { createBrowserRouter } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { RequireAuth } from '../features/auth/RequireAuth'
 import { AccountPage } from '../pages/AccountPage'
+import { AdminBikesPage } from '../pages/AdminBikesPage'
+import { AdminHiddenDocumentsPage } from '../pages/AdminHiddenDocumentsPage'
 import { AdminLoginPage } from '../pages/AdminLoginPage'
 import { AdminPage } from '../pages/AdminPage'
 import { BikeDetailPage } from '../pages/BikeDetailPage'
@@ -37,6 +39,22 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth role="admin" loginPath="/admin/login">
             <AdminPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'admin/bikes',
+        element: (
+          <RequireAuth role="admin" loginPath="/admin/login">
+            <AdminBikesPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'admin/documents/hidden',
+        element: (
+          <RequireAuth role="admin" loginPath="/admin/login">
+            <AdminHiddenDocumentsPage />
           </RequireAuth>
         ),
       },

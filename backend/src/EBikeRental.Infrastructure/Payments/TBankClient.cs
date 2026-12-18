@@ -22,10 +22,13 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
         if (options.SandboxEmulator)
         {
             var sandboxOrderId = request.OrderId.ToString("N");
+            var baseUrl = string.IsNullOrWhiteSpace(options.EmulatorPaymentUrlBase)
+                ? "https://pay.tbank.local"
+                : options.EmulatorPaymentUrlBase.TrimEnd('/');
 
             return new TBankPaymentSession(
                 sandboxOrderId,
-                $"https://pay.tbank.local/{sandboxOrderId}",
+                $"{baseUrl}/{sandboxOrderId}",
                 "NEW");
         }
 

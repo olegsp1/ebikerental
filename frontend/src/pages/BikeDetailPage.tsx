@@ -73,33 +73,49 @@ export function BikeDetailPage() {
       </Link>
 
       <div className="bike-detail__grid">
-        <div className="gallery">
-          <div className="gallery__main">
-            {activePhoto ? (
-              <img src={activePhoto.url} alt={bike.name} />
-            ) : (
-              <div className="bike-card__placeholder">Нет фото</div>
+        <div className="bike-detail__main">
+          <div className="gallery">
+            <div className="gallery__main">
+              {activePhoto ? (
+                <img src={activePhoto.url} alt={bike.name} />
+              ) : (
+                <div className="bike-card__placeholder">Нет фото</div>
+              )}
+            </div>
+
+            {bike.photos.length > 1 && (
+              <div className="gallery__thumbs">
+                {bike.photos.map((photo) => (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    className={
+                      photo.id === activePhoto?.id
+                        ? 'gallery__thumb gallery__thumb--active'
+                        : 'gallery__thumb'
+                    }
+                    onClick={() => setActivePhotoId(photo.id)}
+                    aria-label="Показать фото"
+                  >
+                    <img src={photo.url} alt="" />
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
-          {bike.photos.length > 1 && (
-            <div className="gallery__thumbs">
-              {bike.photos.map((photo) => (
-                <button
-                  key={photo.id}
-                  type="button"
-                  className={
-                    photo.id === activePhoto?.id
-                      ? 'gallery__thumb gallery__thumb--active'
-                      : 'gallery__thumb'
-                  }
-                  onClick={() => setActivePhotoId(photo.id)}
-                  aria-label="Показать фото"
-                >
-                  <img src={photo.url} alt="" />
-                </button>
-              ))}
-            </div>
+          {description && (
+            <section className="panel bike-detail__section">
+              <h2>Подробное описание</h2>
+              <p className="bike-detail__text">{description}</p>
+            </section>
+          )}
+
+          {safetyRules && (
+            <section className="panel bike-detail__section">
+              <h2>Правила безопасного использования</h2>
+              <p className="bike-detail__text">{safetyRules}</p>
+            </section>
           )}
         </div>
 
@@ -119,10 +135,6 @@ export function BikeDetailPage() {
 
           <p className="muted">Залог: {formatRubles(bike.depositKop)}</p>
 
-          {description && (
-            <p className="bike-detail__description">{description}</p>
-          )}
-
           {specs.length > 0 && (
             <dl className="specs specs--detail">
               {specs.map(([label, value]) => (
@@ -132,13 +144,6 @@ export function BikeDetailPage() {
                 </div>
               ))}
             </dl>
-          )}
-
-          {safetyRules && (
-            <div className="bike-detail__rules">
-              <h2>Правила безопасного использования</h2>
-              <p>{safetyRules}</p>
-            </div>
           )}
         </div>
       </div>

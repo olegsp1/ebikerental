@@ -8,6 +8,13 @@ export function useAvailableBikes() {
   })
 }
 
+export function useCatalogBikes() {
+  return useQuery({
+    queryKey: ['bikes', 'catalog'],
+    queryFn: bikesApi.listCatalog,
+  })
+}
+
 export function useBike(id: string | undefined) {
   return useQuery({
     queryKey: ['bikes', 'detail', id],

@@ -1,21 +1,10 @@
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { documentsApi } from '../../api/documents'
-import type {
-  AdminUser,
-  DocumentKind,
-  SignableDocument,
-  SignableDocumentStatus,
-} from '../../types/document'
-
-const statusLabels: Record<SignableDocumentStatus, string> = {
-  draft: 'Черновик',
-  pending: 'Ожидает подписания',
-  signed: 'Подписан',
-  expired: 'Истёк',
-  cancelled: 'Отменён',
-}
+import type { AdminUser, DocumentKind } from '../../types/document'
+import { AdminDocumentsList } from './AdminDocumentsList'
 
 const kindOptions: Array<{ value: DocumentKind; label: string }> = [
   { value: 'rental_contract', label: 'Договор аренды' },
@@ -23,15 +12,6 @@ const kindOptions: Array<{ value: DocumentKind; label: string }> = [
   { value: 'return_act', label: 'Акт возврата' },
   { value: 'additional_agreement', label: 'Дополнительное соглашение' },
 ]
-
-function formatDate(value: string | null): string {
-  if (!value) {
-    return '—'
-  }
-
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU')
-}
 
 export function AdminDocumentsSection() {
   const queryClient = useQueryClient()
@@ -47,11 +27,6 @@ export function AdminDocumentsSection() {
   const usersQuery = useQuery({
     queryKey: ['admin-users', userSearch],
     queryFn: () => documentsApi.searchUsers(userSearch),
-  })
-
-  const documentsQuery = useQuery({
-    queryKey: ['admin-documents'],
-    queryFn: documentsApi.list,
   })
 
   const users = usersQuery.data ?? []
@@ -70,39 +45,7 @@ export function AdminDocumentsSection() {
         tone: 'success',
         text: 'Документ отправлен на подпись через Подпислон.',
       })
-      void queryClient.invalidateQueries({ queryKey: ['admin-documents'] })
-    },
-  })
-
-  const refreshMutation = useMutation({
-    mutationFn: documentsApi.refresh,
-    onMutate: () => setNotice(null),
-    onSuccess: (document) => {
-      setNotice({
-        tone: 'success',
-        text: `Статус обновлён: ${statusLabels[document.status]}.`,
-      })
-      void queryClient.invalidateQueries({ queryKey: ['admin-documents'] })
-    },
-  })
-
-  const downloadMutation = useMutation({
-    mutationFn: async ({
-      document,
-      signed,
-    }: {
-      document: SignableDocument
-      signed: boolean
-    }) => {
-      const blob = await documentsApi.downloadFile(document.id, signed)
-      const url = URL.createObjectURL(blob)
-      const link = window.document.createElement('a')
-      link.href = url
-      link.download = `${document.kind}-${document.id}${signed ? '-signed' : ''}.pdf`
-      window.document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'documents'] })
     },
   })
 
@@ -120,8 +63,7 @@ export function AdminDocumentsSection() {
     createMutation.mutate({ userId: selectedUser.id, kind, file })
   }
 
-  const error =
-    createMutation.error ?? refreshMutation.error ?? downloadMutation.error
+  const error = createMutation.error
 
   return (
     <section className="panel documents-section">
@@ -231,75 +173,12 @@ export function AdminDocumentsSection() {
 
       <div className="page-heading">
         <h3>Отправленные документы</h3>
-        {documentsQuery.isLoading && <span className="muted">Загрузка…</span>}
+        <Link className="button button--ghost" to="/admin/documents/hidden">
+          Скрытые договоры
+        </Link>
       </div>
 
-      {documentsQuery.isError && (
-        <p className="error">
-          Не удалось загрузить документы:{' '}
-          {documentsQuery.error instanceof Error
-            ? documentsQuery.error.message
-            : 'неизвестная ошибка'}
-        </p>
-      )}
-
-      {documentsQuery.data?.length === 0 && (
-        <p className="muted">Пока нет отправленных документов.</p>
-      )}
-
-      <div className="admin-document-list">
-        {documentsQuery.data?.map((document) => (
-          <article key={document.id} className="admin-document-row">
-            <div className="admin-document-row__info">
-              <strong>{document.kindLabel}</strong>
-              <span className="muted">
-                {document.userFullName || 'Без имени'} · {document.userPhone}
-              </span>
-              <span className="muted">
-                Создан: {formatDate(document.createdAt)}
-                {document.signedAt ? ` · Подписан: ${formatDate(document.signedAt)}` : ''}
-              </span>
-            </div>
-
-            <span className={`status-badge status-badge--${document.status}`}>
-              {statusLabels[document.status]}
-            </span>
-
-            <div className="admin-document-row__actions">
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={
-                  refreshMutation.isPending ||
-                  document.status === 'signed' ||
-                  document.status === 'cancelled'
-                }
-                onClick={() => refreshMutation.mutate(document.id)}
-              >
-                Обновить статус
-              </button>
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={downloadMutation.isPending}
-                onClick={() => downloadMutation.mutate({ document, signed: false })}
-              >
-                Скачать PDF
-              </button>
-              {document.hasSignature && (
-                <button
-                  className="button button--ghost"
-                  type="button"
-                  disabled={downloadMutation.isPending}
-                  onClick={() => downloadMutation.mutate({ document, signed: true })}
-                >
-                  Скачать подписанный
-                </button>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
+      <AdminDocumentsList />
     </section>
   )
 }

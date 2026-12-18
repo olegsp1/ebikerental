@@ -128,7 +128,7 @@ CREATE TABLE bikes (
     deposit_kop                 int NOT NULL DEFAULT 0,       -- уберите, если залога нет
 
     status                      varchar(20) NOT NULL DEFAULT 'available'
-                                CHECK (status IN ('available','rented','service','lost','retired')),
+                                CHECK (status IN ('available','rented','service')),
     created_at                  timestamptz NOT NULL DEFAULT now()
 );
 

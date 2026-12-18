@@ -241,6 +241,18 @@ h3 {
   border-color: var(--accent);
 }
 
+.button--danger {
+  background: transparent;
+  border-color: rgba(180, 35, 24, 0.4);
+  color: var(--danger);
+}
+
+.button--danger:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
 .feature-grid,
 .bike-grid {
   display: grid;
@@ -250,6 +262,35 @@ h3 {
 .feature-grid {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   margin-top: 1rem;
+}
+
+.catalog-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+
+.filter-chip {
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.filter-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.filter-chip--active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 
 .bike-grid {
@@ -346,12 +387,6 @@ h3 {
 .badge--service {
   background: #e8efff;
   color: #2547a8;
-}
-
-.badge--lost,
-.badge--retired {
-  background: #fee4e2;
-  color: var(--danger);
 }
 
 .auth-card {
@@ -577,17 +612,23 @@ textarea {
   border-bottom: 0;
 }
 
-.bike-detail__description {
-  margin: 0.9rem 0 0;
-  white-space: pre-line;
+.bike-detail__main {
+  display: grid;
+  gap: 1.5rem;
+  align-content: start;
 }
 
-.bike-detail__rules h2 {
-  margin: 1.2rem 0 0.4rem;
+.bike-detail__section {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.bike-detail__section h2 {
+  margin: 0;
   font-size: 1.05rem;
 }
 
-.bike-detail__rules p {
+.bike-detail__text {
   margin: 0;
   white-space: pre-line;
 }
@@ -704,6 +745,48 @@ textarea {
   flex: 1;
   gap: 0.15rem;
   min-width: 0;
+}
+
+.admin-bike-row--manage {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.admin-bike-row__rental {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.admin-bike-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.admin-bike-status {
+  min-width: 150px;
+}
+
+.admin-bike-row__actions select {
+  width: auto;
+}
+
+.admin-bike-row__history {
+  font-size: 0.85rem;
+}
+
+.admin-bike-row__history summary {
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+
+.admin-bike-row__history ul {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--text-muted);
 }
 
 .photo-grid {

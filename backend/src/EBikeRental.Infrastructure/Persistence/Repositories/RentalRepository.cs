@@ -61,6 +61,11 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .OrderByDescending(rental => rental.StartedAt)
             .ToListAsync(cancellationToken);
 
+    public Task<Payment?> GetPaymentAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+        => db.Payments.FirstOrDefaultAsync(payment => payment.Id == paymentId, cancellationToken);
+
     public Task<Payment?> GetLatestPaymentAsync(
         Guid rentalId,
         CancellationToken cancellationToken = default)

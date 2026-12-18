@@ -1,5 +1,6 @@
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Domain.Entities;
+using EBikeRental.Domain.Enums;
 
 namespace EBikeRental.Application.Bikes;
 
@@ -49,6 +50,56 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         await bikes.SaveChangesAsync(cancellationToken);
 
         return bike;
+    }
+
+    public async Task<Bike?> UpdateStatusAsync(
+        Guid id,
+        BikeStatus status,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Enum.IsDefined(status))
+        {
+            throw new ArgumentOutOfRangeException(nameof(status));
+        }
+
+        var bike = await bikes.GetByIdForUpdateAsync(id, cancellationToken);
+        if (bike is null)
+        {
+            return null;
+        }
+
+        bike.Status = status;
+        await bikes.SaveChangesAsync(cancellationToken);
+
+        return bike;
+    }
+
+    public async Task<BikeDeleteResult> DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var bike = await bikes.GetByIdForUpdateAsync(id, cancellationToken);
+        if (bike is null)
+        {
+            return BikeDeleteResult.NotFound;
+        }
+
+        if (await bikes.HasRentalsAsync(id, cancellationToken))
+        {
+            return BikeDeleteResult.HasRentals;
+        }
+
+        var photoKeys = bike.Photos.Select(photo => photo.FileKey).ToList();
+
+        bikes.Remove(bike);
+        await bikes.SaveChangesAsync(cancellationToken);
+
+        foreach (var photoKey in photoKeys)
+        {
+            await photos.DeleteAsync(photoKey, cancellationToken);
+        }
+
+        return BikeDeleteResult.Deleted;
     }
 
     public async Task<BikePhoto?> AddPhotoAsync(

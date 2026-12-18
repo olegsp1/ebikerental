@@ -41,7 +41,16 @@ public interface IDocumentSigningService
         Guid documentId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<SignableDocumentView>> GetAllAsync(
+    /// <summary>
+    /// Signed documents and unsigned documents created less than a day ago.
+    /// </summary>
+    Task<IReadOnlyList<SignableDocumentView>> GetVisibleAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Unsigned documents created more than a day ago.
+    /// </summary>
+    Task<IReadOnlyList<SignableDocumentView>> GetHiddenAsync(
         CancellationToken cancellationToken = default);
 
     Task<SignableDocumentView?> RefreshAsync(

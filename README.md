@@ -235,7 +235,7 @@ npm run build
 | --- | --- | --- |
 | GET | `/health` | liveness |
 | GET | `/health/ready` | проверка подключения к PostgreSQL |
-| GET | `/api/bikes` | доступные велосипеды |
+| GET | `/api/bikes` | доступные велосипеды (`?includeUnavailable=true` — все, сначала доступные) |
 | GET | `/api/bikes/{id}` | карточка велосипеда |
 | GET | `/api/shop` | реквизиты продавца и условия аренды для страницы товара |
 | POST | `/api/auth/phone/call` | получить номер для подтверждающего звонка и идентификатор проверки |
@@ -248,9 +248,12 @@ npm run build
 | GET | `/api/admin/bikes` | все велосипеды (любой админ) |
 | POST | `/api/admin/bikes` | добавить велосипед (главный админ) |
 | PUT | `/api/admin/bikes/{id}` | обновить велосипед (главный админ) |
+| PATCH | `/api/admin/bikes/{id}/status` | изменить статус/доступность велосипеда (главный админ) |
+| DELETE | `/api/admin/bikes/{id}` | удалить велосипед без аренд (главный админ) |
 | POST | `/api/admin/bikes/{id}/photos` | загрузить фото велосипеда (главный админ) |
 | GET | `/api/admin/users` | поиск пользователей для подписания (роль `admin`) |
-| GET | `/api/admin/documents` | список документов на подпись (роль `admin`) |
+| GET | `/api/admin/documents` | список документов на подпись: подписанные и не подписанные менее суток (роль `admin`) |
+| GET | `/api/admin/documents/hidden` | скрытые договоры: не подписанные более суток (роль `admin`) |
 | POST | `/api/admin/documents` | загрузить PDF и отправить на подпись (роль `admin`) |
 | POST | `/api/admin/documents/{id}/refresh` | обновить статус из Подпислона (роль `admin`) |
 | GET | `/api/admin/documents/{id}/file` | скачать исходный/подписанный PDF (роль `admin`) |
@@ -314,9 +317,12 @@ npm run build
   (опционально) `TBank__NotificationUrl`/`SuccessUrl`/`FailUrl`. `TBank__Password` —
   пароль терминала, не API-ключ. Без настроек платёж вернёт `502`.
 - В Development включён `TBank:SandboxEmulator`: он выдаёт локальную ссылку на оплату
-  и никогда не подтверждает платёж сам. Для сквозной проверки используйте
-  `POST /api/admin/rental-deals/{id}/confirm` (маршрут существует только в
-  Development).
+  и никогда не подтверждает платёж сам. Ссылка ведёт на страницу-эмулятор
+  `GET /api/dev/payments/{orderId}` (адрес задаётся `TBank:EmulatorPaymentUrlBase`,
+  по умолчанию `http://localhost:5080/api/dev/payments`): на ней видно сделку и есть
+  кнопка «Подтвердить оплату» (`POST /api/dev/payments/{orderId}/pay`). Альтернатива —
+  `POST /api/admin/rental-deals/{id}/confirm`. Оба маршрута существуют только в
+  Development.
 - Реквизиты для договора задаются в `Rentals__SettlementRequisites`. Поля паспорта в
   шаблоне заполняются прочерком: приложение не хранит паспортные данные в открытом
   виде.

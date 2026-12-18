@@ -9,6 +9,8 @@ public interface IBikeRepository
     Task<Bike?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Bike?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
     Task AddAsync(Bike bike, CancellationToken cancellationToken = default);
+    void Remove(Bike bike);
+    Task<bool> HasRentalsAsync(Guid bikeId, CancellationToken cancellationToken = default);
 
     Task<BikePhoto?> GetPhotoAsync(
         Guid bikeId,

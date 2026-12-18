@@ -4,7 +4,5 @@ public enum BikeStatus
 {
     Available,
     Rented,
-    Service,
-    Lost,
-    Retired
+    Service
 }

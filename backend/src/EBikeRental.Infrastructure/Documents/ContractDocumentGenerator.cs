@@ -15,6 +15,17 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
     private const string FontFamily = "Roboto";
     private const double MinFontSize = 6.0;
 
+    // Template placeholder slots were captured from the original PDF text
+    // bounds padded by 0.6pt on every side. The template uses Calibri, whose
+    // glyph box is 0.75em above and 0.25em below the baseline.
+    private const double PlaceholderInset = 0.6;
+    private const double TemplateDescentRatio = 0.25;
+
+    // Roboto has larger glyphs than Calibri at the same nominal size
+    // (cap height 0.711em vs 0.632em), so scale values down to match the
+    // surrounding contract text.
+    private const double ValueFontScale = 0.89;
+
     private static readonly Lazy<byte[]> TemplateBytes =
         new(() => ReadResource(TemplateResource));
 
@@ -61,14 +72,29 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
                     continue;
                 }
 
-                foreach (var fragment in slot.Fragments)
+                if (UsesPlaceholderBox(slot))
                 {
+                    // Only erase the placeholder glyphs themselves; the clear
+                    // fragments include a 0.6pt margin that can clip adjacent
+                    // punctuation (e.g. the parenthesis before a value).
                     gfx.DrawRectangle(
                         XBrushes.White,
-                        fragment.X0,
-                        fragment.Y0,
-                        fragment.Width,
-                        fragment.Height);
+                        slot.X + PlaceholderInset,
+                        slot.Y + PlaceholderInset,
+                        slot.Width - 2 * PlaceholderInset,
+                        slot.Height - 2 * PlaceholderInset);
+                }
+                else
+                {
+                    foreach (var fragment in slot.Fragments)
+                    {
+                        gfx.DrawRectangle(
+                            XBrushes.White,
+                            fragment.X0,
+                            fragment.Y0,
+                            fragment.Width,
+                            fragment.Height);
+                    }
                 }
 
                 DrawValue(gfx, slot, value);
@@ -118,27 +144,74 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
         {
             // The requisites block sits in a wide table cell but the placeholder
             // itself is only one line tall; keep it within the cell height.
-            DrawWrapped(gfx, slot, value, 228, maxLines: 3, startSize: Math.Min(slot.FontSize, 9.5));
+            var requisitesBaseline = PlaceholderBaseline(slot);
+            DrawWrapped(
+                gfx,
+                slot,
+                value,
+                Math.Max(1, 228 - PlaceholderInset),
+                requisitesBaseline,
+                maxLines: 3,
+                startSize: Math.Min(slot.FontSize, 9.5));
             return;
         }
 
-        var text = Fit(gfx, value, maxWidth, slot.FontSize, out var fontSize);
+        if (UsesPlaceholderBox(slot))
+        {
+            // Draw on the same baseline and left edge as the replaced template
+            // placeholder. The slot rectangle includes the 0.6pt capture padding.
+            var x = slot.X + PlaceholderInset;
+            var width = Math.Max(1, maxWidth - 2 * PlaceholderInset);
+            var fontSize = Math.Min(slot.FontSize * ValueFontScale, slot.FontSize);
 
-        var y = slot.Y + fontSize * 0.12;
+            var text = Fit(gfx, value, width, fontSize, out fontSize);
+
+            gfx.DrawString(
+                text,
+                CreateFont(fontSize),
+                XBrushes.Black,
+                new XRect(x, PlaceholderBaseline(slot), width, 0),
+                XStringFormats.BaseLineLeft);
+            return;
+        }
+
+        // Manual cell boxes (equipment tables) already start at the cell's text
+        // position and are rendered from the top-left corner.
+        var cellText = Fit(gfx, value, maxWidth, slot.FontSize, out var cellFontSize);
+        var cellY = slot.Y + cellFontSize * 0.12;
 
         gfx.DrawString(
-            text,
-            CreateFont(fontSize),
+            cellText,
+            CreateFont(cellFontSize),
             XBrushes.Black,
-            new XRect(slot.X, y, maxWidth, slot.Height),
+            new XRect(slot.X, cellY, maxWidth, slot.Height),
             XStringFormats.TopLeft);
     }
+
+    private static bool UsesPlaceholderBox(ContractSlot slot)
+    {
+        if (slot.Fragments.Count != 1)
+        {
+            return false;
+        }
+
+        // Placeholder clear boxes coincide with the slot bounds horizontally;
+        // manual cell clear boxes are expanded by 1pt on every side.
+        var fragment = slot.Fragments[0];
+
+        return Math.Abs(fragment.X0 - slot.X) < 0.05 &&
+               Math.Abs(fragment.X1 - (slot.X + slot.Width)) < 0.05;
+    }
+
+    private static double PlaceholderBaseline(ContractSlot slot)
+        => slot.Y + slot.Height - PlaceholderInset - slot.FontSize * TemplateDescentRatio;
 
     private static void DrawWrapped(
         XGraphics gfx,
         ContractSlot slot,
         string value,
         double maxWidth,
+        double baseline,
         int maxLines = 3,
         double startSize = 0)
     {
@@ -146,7 +219,8 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
 
         var lines = SplitLines(gfx, value, maxWidth, size, maxLines, out var fontSize);
         var lineHeight = fontSize * 1.12;
-        var y = slot.Y;
+        var x = slot.X + PlaceholderInset;
+        var y = baseline;
 
         foreach (var line in lines)
         {
@@ -154,8 +228,8 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
                 line,
                 CreateFont(fontSize),
                 XBrushes.Black,
-                new XRect(slot.X, y, maxWidth, lineHeight),
-                XStringFormats.TopLeft);
+                new XRect(x, y, maxWidth, 0),
+                XStringFormats.BaseLineLeft);
 
             y += lineHeight;
         }

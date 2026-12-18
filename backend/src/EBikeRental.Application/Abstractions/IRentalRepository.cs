@@ -24,6 +24,10 @@ public interface IRentalRepository
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<Payment?> GetPaymentAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken = default);
+
     Task<Payment?> GetLatestPaymentAsync(
         Guid rentalId,
         CancellationToken cancellationToken = default);

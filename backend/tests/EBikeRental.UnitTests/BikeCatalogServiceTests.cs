@@ -68,6 +68,73 @@ public sealed class BikeCatalogServiceTests
     }
 
     [Fact]
+    public async Task UpdateStatusAsync_UpdatesExistingBike()
+    {
+        var bike = new Bike
+        {
+            Id = Guid.NewGuid(),
+            Name = "City e-bike",
+            InventoryNo = "EB-0001",
+            WeeklyPriceKop = 350_000
+        };
+        var repository = new FakeBikeRepository { Existing = bike };
+        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+
+        var updated = await service.UpdateStatusAsync(bike.Id, BikeStatus.Service);
+
+        Assert.Same(bike, updated);
+        Assert.Equal(BikeStatus.Service, bike.Status);
+        Assert.True(repository.Saved);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RejectsBikeWithRentalHistory()
+    {
+        var bike = new Bike
+        {
+            Id = Guid.NewGuid(),
+            Name = "City e-bike",
+            InventoryNo = "EB-0001"
+        };
+        var repository = new FakeBikeRepository { Existing = bike, HasRentals = true };
+        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+
+        var result = await service.DeleteAsync(bike.Id);
+
+        Assert.Equal(BikeDeleteResult.HasRentals, result);
+        Assert.Null(repository.Removed);
+        Assert.False(repository.Saved);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesBikeAndItsPhotos()
+    {
+        var bike = new Bike
+        {
+            Id = Guid.NewGuid(),
+            Name = "City e-bike",
+            InventoryNo = "EB-0001"
+        };
+        bike.Photos.Add(new BikePhoto
+        {
+            Id = Guid.NewGuid(),
+            BikeId = bike.Id,
+            FileKey = "photo.png",
+            ContentType = "image/png"
+        });
+        var repository = new FakeBikeRepository { Existing = bike };
+        var photoStorage = new FakePhotoStorage();
+        var service = new BikeCatalogService(repository, photoStorage);
+
+        var result = await service.DeleteAsync(bike.Id);
+
+        Assert.Equal(BikeDeleteResult.Deleted, result);
+        Assert.Same(bike, repository.Removed);
+        Assert.True(repository.Saved);
+        Assert.Contains("photo.png", photoStorage.DeletedKeys);
+    }
+
+    [Fact]
     public async Task AddPhotoAsync_ReturnsNullForUnknownBike()
     {
         var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
@@ -82,7 +149,10 @@ public sealed class BikeCatalogServiceTests
 
     private sealed class FakeBikeRepository : IBikeRepository
     {
+        public Bike? Existing { get; set; }
+        public bool HasRentals { get; set; }
         public Bike? Added { get; private set; }
+        public Bike? Removed { get; private set; }
         public bool Saved { get; private set; }
 
         public Task<IReadOnlyList<Bike>> GetAvailableAsync(CancellationToken cancellationToken = default)
@@ -95,13 +165,21 @@ public sealed class BikeCatalogServiceTests
             => Task.FromResult<Bike?>(null);
 
         public Task<Bike?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
-            => Task.FromResult<Bike?>(null);
+            => Task.FromResult(Existing is not null && Existing.Id == id ? Existing : null);
 
         public Task AddAsync(Bike bike, CancellationToken cancellationToken = default)
         {
             Added = bike;
             return Task.CompletedTask;
         }
+
+        public void Remove(Bike bike)
+        {
+            Removed = bike;
+        }
+
+        public Task<bool> HasRentalsAsync(Guid bikeId, CancellationToken cancellationToken = default)
+            => Task.FromResult(HasRentals);
 
         public Task<BikePhoto?> GetPhotoAsync(
             Guid bikeId,
@@ -130,6 +208,8 @@ public sealed class BikeCatalogServiceTests
 
     private sealed class FakePhotoStorage : IPhotoStorage
     {
+        public List<string> DeletedKeys { get; } = [];
+
         public Task<string> SaveAsync(
             Stream content,
             string contentType,
@@ -142,6 +222,9 @@ public sealed class BikeCatalogServiceTests
             => Task.FromResult<Stream?>(null);
 
         public Task DeleteAsync(string fileKey, CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
+        {
+            DeletedKeys.Add(fileKey);
+            return Task.CompletedTask;
+        }
     }
 }

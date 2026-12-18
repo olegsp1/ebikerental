@@ -4,8 +4,6 @@ export const statusLabels: Record<BikeStatus, string> = {
   available: 'Доступен',
   rented: 'В аренде',
   service: 'На обслуживании',
-  lost: 'Утерян',
-  retired: 'Списан',
 }
 
 const rubles = new Intl.NumberFormat('ru-RU', {

@@ -185,6 +185,12 @@ app.MapAdminManagementEndpoints();
 app.MapDocumentEndpoints();
 app.MapRentalEndpoints(app.Environment.IsDevelopment());
 
+if (app.Environment.IsDevelopment())
+{
+    // Emulated acquiring page for the payment links issued by the T-Bank emulator.
+    app.MapDevelopmentPaymentEndpoints();
+}
+
 app.Run();
 
 public partial class Program;
