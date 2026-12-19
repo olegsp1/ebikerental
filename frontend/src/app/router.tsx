@@ -7,7 +7,6 @@ import { AdminHiddenDocumentsPage } from '../pages/AdminHiddenDocumentsPage'
 import { AdminLoginPage } from '../pages/AdminLoginPage'
 import { AdminPage } from '../pages/AdminPage'
 import { BikeDetailPage } from '../pages/BikeDetailPage'
-import { BikesPage } from '../pages/BikesPage'
 import { HomePage } from '../pages/HomePage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -20,7 +19,6 @@ export const router = createBrowserRouter([
     element: <Layout />,
     children: [
       { index: true, element: <HomePage /> },
-      { path: 'bikes', element: <BikesPage /> },
       { path: 'bikes/:id', element: <BikeDetailPage /> },
       { path: 'offer', element: <OfferPage /> },
       { path: 'privacy', element: <PrivacyPage /> },

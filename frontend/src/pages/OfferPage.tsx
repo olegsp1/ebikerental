@@ -47,7 +47,7 @@ export function OfferPage() {
           <p className="muted legal-page__links">
             <Link to="/privacy">Политика обработки персональных данных</Link>
             {' · '}
-            <Link to="/bikes">К списку велосипедов</Link>
+            <Link to="/#catalog">К списку велосипедов</Link>
           </p>
         </>
       )}

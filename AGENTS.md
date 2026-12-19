@@ -64,7 +64,7 @@
   separate SQL migration; do not make `bd.sql` re-runnable or edit applied schema in place.
 - Money is integer kopecks (`*_kop`). Convert to rubles only in the API/UI display layer.
 - `GET /api/bikes` returns only `available` bikes; `?includeUnavailable=true` returns
-  the full fleet with available bikes first (used by the public `/bikes` catalog).
+  the full fleet with available bikes first (used by the public catalog on `/`).
   `/api/admin/*` requires the `admin`
   JWT policy; keep it protected.
 - Development configuration: when `ASPNETCORE_ENVIRONMENT=Development` the API loads a
@@ -163,7 +163,8 @@
   dev proxy handles it. Do not hardcode `localhost:5080` in components.
 - Keep amounts in kopecks in data/types; format rubles only when rendering.
 - Add routes in `src/app/router.tsx`, screens in `src/pages`, reusable domain components
-  in `src/features/<feature>`. Bike cards use `photos[0]` as the cover and link to the
+  in `src/features/<feature>`. The model catalog lives on the home page (`/`, with
+  `?model=` selecting a model group). Bike cards use `photos[0]` as the cover and link to the
   detail route `/bikes/:id`; the detail page shows the gallery, all specifications and
   the acquiring product-card fields. Seller requisites live in the site footer
   (`src/features/shop/ShopFooter.tsx`), not on the product card.

@@ -68,7 +68,7 @@ export function BikeDetailPage() {
 
   return (
     <section className="bike-detail">
-      <Link className="muted" to="/bikes">
+      <Link className="muted" to="/#catalog">
         ← Назад в каталог
       </Link>
 

@@ -34,7 +34,7 @@ export function PrivacyPage() {
           <p className="muted legal-page__links">
             <Link to="/offer">Условия оплаты, получения и возврата</Link>
             {' · '}
-            <Link to="/bikes">К списку велосипедов</Link>
+            <Link to="/#catalog">К списку велосипедов</Link>
           </p>
         </>
       )}

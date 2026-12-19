@@ -21,7 +21,7 @@ export function BikeModelCard({ model }: { model: BikeModelGroup }) {
   return (
     <Link
       className="bike-card bike-card--link"
-      to={`/bikes?model=${encodeURIComponent(model.key)}`}
+      to={`/?model=${encodeURIComponent(model.key)}`}
     >
       <div className="bike-card__header">
         <div>

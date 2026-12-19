@@ -5,7 +5,6 @@ import { BrandMark } from './BrandMark'
 
 const baseNavItems: Array<{ to: string; label: string; end?: boolean }> = [
   { to: '/', label: 'Главная', end: true },
-  { to: '/bikes', label: 'Электровелосипеды' },
 ]
 
 export function Layout() {
@@ -20,7 +19,7 @@ export function Layout() {
     ...(isAdmin ? [{ to: '/admin', label: 'Админка' }] : []),
   ]
 
-  const isWidePage = pathname === '/' || pathname === '/bikes'
+  const isWidePage = pathname === '/'
 
   return (
     <div className="app-shell">

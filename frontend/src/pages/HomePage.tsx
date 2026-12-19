@@ -1,9 +1,36 @@
-import { Link } from 'react-router-dom'
-import { BikeCard } from '../features/bikes/BikeCard'
-import { useAvailableBikes } from '../features/bikes/useBikes'
+import { useLayoutEffect } from 'react'
+import type { MouseEvent } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { CatalogSection } from '../features/bikes/CatalogSection'
+import { useCatalogBikes } from '../features/bikes/useBikes'
+
+function catalogScrollTop(): number {
+  const catalog = document.getElementById('catalog')
+  if (!catalog) return 0
+
+  const header = document.querySelector<HTMLElement>('.site-header')
+  const headerHeight = header?.getBoundingClientRect().height ?? 0
+  return catalog.getBoundingClientRect().top + window.scrollY - headerHeight
+}
 
 export function HomePage() {
-  const { data: bikes, isLoading, isError } = useAvailableBikes()
+  const { hash } = useLocation()
+  const { isLoading } = useCatalogBikes()
+
+  useLayoutEffect(() => {
+    if (hash !== '#catalog') return
+
+    window.scrollTo({ top: catalogScrollTop() })
+  }, [hash, isLoading])
+
+  function handleCatalogClick(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault()
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    window.scrollTo({
+      top: catalogScrollTop(),
+      behavior: reduceMotion ? 'auto' : 'smooth',
+    })
+  }
 
   return (
     <div className="home-page">
@@ -20,9 +47,13 @@ export function HomePage() {
         />
         <div className="hero__overlay">
           <div className="actions hero__actions">
-            <Link className="button button--red" to="/bikes">
+            <a
+              className="button button--red"
+              href="#catalog"
+              onClick={handleCatalogClick}
+            >
               Смотреть каталог
-            </Link>
+            </a>
             <Link className="button button--ghost" to="/account">
               Личный кабинет
             </Link>
@@ -30,37 +61,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="catalog-band">
-        <div className="page-width">
-          <div className="catalog-panel">
-            <div className="catalog-panel__header">
-              <h2 className="catalog-panel__title">Новинки</h2>
-              <Link className="button button--red" to="/bikes">
-                Весь каталог
-              </Link>
-            </div>
-
-            {isLoading && (
-              <p className="catalog-state">Загрузка каталога…</p>
-            )}
-            {isError && (
-              <p className="catalog-state catalog-state--error">
-                Не удалось загрузить каталог. Попробуйте позже.
-              </p>
-            )}
-            {!isLoading && !isError && bikes && bikes.length === 0 && (
-              <p className="catalog-state">Сейчас нет доступных велосипедов.</p>
-            )}
-            {bikes && bikes.length > 0 && (
-              <div className="bike-grid">
-                {bikes.slice(0, 3).map((bike) => (
-                  <BikeCard key={bike.id} bike={bike} />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
+      <CatalogSection />
 
       <section className="home-features">
         <div className="page-width">
