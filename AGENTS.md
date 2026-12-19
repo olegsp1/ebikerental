@@ -81,12 +81,11 @@
 - Product cards publish acquiring-application data: `bikes.description`,
   `country_of_origin`, `warranty_info`, `service_life`, `safety_rules` are edited in the
   admin bike form and rendered on `/bikes/:id`. Seller requisites, contacts, purchase
-  terms and the public offer, rental rules and privacy policy texts come from
-  `ShopOptions` (`Shop:*` configuration) through the public `GET /api/shop`; do not
-  hardcode them in the UI. Requisites and links to `/offer` and `/privacy` are rendered by
-  `src/features/shop/ShopFooter.tsx` in the site footer; `src/pages/OfferPage.tsx` and
-  `src/pages/PrivacyPage.tsx` render the legal documents using the shared
-  `src/features/shop/SellerRequisites.tsx` block.
+  terms and the privacy policy text come from `ShopOptions` (`Shop:*` configuration)
+  through the public `GET /api/shop`; do not hardcode them in the UI. Requisites and the
+  link to `/privacy` are rendered by `src/features/shop/ShopFooter.tsx` in the site
+  footer; `src/pages/OfferPage.tsx` and `src/pages/PrivacyPage.tsx` render the legal
+  information using the shared `src/features/shop/SellerRequisites.tsx` block.
 - Authentication lives in `Application/Auth` (use cases and boundaries) and
   `Infrastructure/Auth` (JWT, PBKDF2).
   Customer access tokens use role

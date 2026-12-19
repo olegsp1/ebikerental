@@ -13,8 +13,6 @@ public sealed record ShopInfoResponse(
     string Email,
     string Site,
     string PrivacyPolicyText,
-    string OfferText,
-    string RentalRules,
     string PaymentTerms,
     string DeliveryTerms,
     string ReturnTerms)
@@ -32,8 +30,6 @@ public sealed record ShopInfoResponse(
         options.Email,
         options.Site,
         options.PrivacyPolicyText,
-        options.OfferText,
-        options.RentalRules,
         options.PaymentTerms,
         options.DeliveryTerms,
         options.ReturnTerms);

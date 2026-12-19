@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
+import { BrandMark } from '../../components/BrandMark'
 import { toHref } from './shopLinks'
 import { useShopInfo } from './useShopInfo'
 
 /**
- * Site footer with the seller requisites required for card payments and links to the
- * offer/rental rules page. The data comes from `GET /api/shop` (`Shop:*` configuration),
- * so real seller details are never hardcoded in the UI.
+ * Site footer with the seller requisites required for card payments. The data comes
+ * from `GET /api/shop` (`Shop:*` configuration), so real seller details are never
+ * hardcoded in the UI.
  */
 export function ShopFooter() {
   const { data: shop } = useShopInfo()
@@ -13,6 +14,10 @@ export function ShopFooter() {
   return (
     <footer className="footer">
       <div className="footer__inner">
+        <div className="footer__brand">
+          <BrandMark />
+        </div>
+
         {shop && (
           <address className="footer__seller">
             <p>
@@ -37,14 +42,12 @@ export function ShopFooter() {
         )}
 
         <p className="footer__links">
-          <Link to="/offer">Публичная оферта</Link>
-          {' · '}
-          <Link to="/offer#rental-rules">Правила аренды</Link>
-          {' · '}
           <Link to="/privacy">Политика обработки персональных данных</Link>
         </p>
 
-        <p className="footer__copy muted">eBikeRental · аренда электровелосипедов</p>
+        <p className="footer__copy muted">
+          Sombrero Motors · аренда электровелосипедов
+        </p>
       </div>
     </footer>
   )

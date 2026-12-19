@@ -9,8 +9,6 @@ export interface ShopInfo {
   email: string
   site: string
   privacyPolicyText: string
-  offerText: string
-  rentalRules: string
   paymentTerms: string
   deliveryTerms: string
   returnTerms: string

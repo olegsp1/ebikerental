@@ -7,6 +7,16 @@ export function BikeCard({ bike }: { bike: Bike }) {
 
   return (
     <Link className="bike-card bike-card--link" to={`/bikes/${bike.id}`}>
+      <div className="bike-card__header">
+        <div>
+          <p className="bike-card__category">Электровелосипед</p>
+          <p className="bike-card__meta">Инв. № {bike.inventoryNo}</p>
+        </div>
+        <span className={`badge badge--${bike.status}`}>
+          {statusLabels[bike.status]}
+        </span>
+      </div>
+
       <div className="bike-card__media">
         {cover ? (
           <img src={cover.url} alt={bike.name} loading="lazy" />
@@ -15,17 +25,12 @@ export function BikeCard({ bike }: { bike: Bike }) {
         )}
       </div>
 
-      <div className="bike-card__header">
-        <div>
-          <h3>{bike.name}</h3>
-          <p className="muted">Инв. № {bike.inventoryNo}</p>
-        </div>
-        <span className={`badge badge--${bike.status}`}>{statusLabels[bike.status]}</span>
-      </div>
-
       <div className="bike-card__footer">
-        <strong>{formatRubles(bike.weeklyPriceKop)}</strong>
-        <span className="muted">/ неделя</span>
+        <h3 className="bike-card__name">{bike.name}</h3>
+        <span className="price-badge">
+          {formatRubles(bike.weeklyPriceKop)}
+          <small>/ нед.</small>
+        </span>
       </div>
     </Link>
   )
