@@ -46,7 +46,7 @@ export function ShopFooter() {
         </p>
 
         <p className="footer__copy muted">
-          Sombrero Motors · аренда электровелосипедов
+          Legendary Electrosport · аренда электровелосипедов
         </p>
       </div>
     </footer>

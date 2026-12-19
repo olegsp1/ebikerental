@@ -1,7 +1,5 @@
 import { Link } from 'react-router-dom'
-import { BrandMark } from '../components/BrandMark'
 import { BikeCard } from '../features/bikes/BikeCard'
-import { HeroBikeArt } from '../features/bikes/HeroBikeArt'
 import { useAvailableBikes } from '../features/bikes/useBikes'
 
 export function HomePage() {
@@ -9,32 +7,25 @@ export function HomePage() {
 
   return (
     <div className="home-page">
-      <section className="hero">
-        <div className="page-width hero__inner">
-          <div className="hero__content">
-            <BrandMark className="brand-mark--hero" />
-            <p className="hero__tagline">
-              <span className="hero__tagline-mark">
-                Аренда электровелосипедов топ-класса
-              </span>
-              <span>по отличным ценам</span>
-            </p>
-            <p className="hero__lead">
-              Выберите доступный велосипед, оформите договор онлайн и оплачивайте
-              аренду раз в неделю — без лишних хлопот.
-            </p>
-            <div className="actions hero__actions">
-              <Link className="button" to="/bikes">
-                Смотреть каталог
-              </Link>
-              <Link className="button button--ghost" to="/account">
-                Личный кабинет
-              </Link>
-            </div>
-          </div>
-
-          <div className="hero__art">
-            <HeroBikeArt />
+      <section className="hero hero--banner">
+        <h1 className="sr-only">
+          Legendary Electrosport — аренда электровелосипедов
+        </h1>
+        <img
+          className="hero__banner"
+          src="/images/legendary-electrosport-hero.jpg"
+          alt="Legendary Electrosport — аренда электровелосипедов высокой производительности по доступным ценам"
+          width={1672}
+          height={941}
+        />
+        <div className="hero__overlay">
+          <div className="actions hero__actions">
+            <Link className="button button--red" to="/bikes">
+              Смотреть каталог
+            </Link>
+            <Link className="button button--ghost" to="/account">
+              Личный кабинет
+            </Link>
           </div>
         </div>
       </section>

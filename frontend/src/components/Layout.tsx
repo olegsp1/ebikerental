@@ -33,7 +33,7 @@ export function Layout() {
           <NavLink
             to="/"
             className="brand"
-            aria-label="Sombrero Motors — на главную"
+            aria-label="Legendary Electrosport — на главную"
           >
             <BrandMark />
           </NavLink>
