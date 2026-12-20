@@ -36,7 +36,3 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
-
-*.pdf
-# The rental contract template is embedded into the API at build time.
-!Договор проката велосипеда — шаблон.pdf

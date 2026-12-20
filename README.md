@@ -159,9 +159,18 @@ docker compose -f docker-compose.prod.yml logs -f api
 # обновление после git pull
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
-# миграции для уже существующей БД (bd.sql применяется только к пустому volume)
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1 < db/migrations/20261214_add_bike_offer_fields.sql
+# миграции для уже существующей БД (bd.sql применяется только к пустому volume).
+# На уже развёрнутой БД после обновления кода примените новые миграции по порядку:
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T postgres \
+  psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1 \
+  < db/migrations/20261219_switch_to_daily_rental.sql
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T postgres \
+  psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1 \
+  < db/migrations/20261219_add_bike_requests.sql
+
+# проверить, что колонка и таблица появились
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T postgres \
+  psql -U ebikerental -d ebikerental -c "\d bikes" -c "\d bike_requests"
 ```
 
 Резервное копирование: `pg_dump` для `ebikerental-prod_postgres_data` и отдельная
