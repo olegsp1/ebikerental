@@ -148,9 +148,15 @@
   page by `src/features/bikeRequests/AdminBikeRequestsSection.tsx`.
   Requests cascade-delete with their bike; there is no request status or processing
   workflow yet.
-- Sensitive data: `user_sensitive.passport_enc` is encrypted by the application. Never add
-  plaintext passport columns or log PII. User deletion is pseudonymization; preserve
-  signed documents/signatures and honor `retention_until` plus contract + 3 years.
+- Sensitive data: `user_sensitive.passport_enc` is encrypted by the application with
+  AES-256-GCM (`AesGcmPassportDataProtector`, key from `Passport__EncryptionKey`,
+  user id bound as AAD, random 12-byte nonce; blob layout `[1][nonce][tag][ciphertext]`).
+  Never add plaintext passport columns or log PII. Admin passport endpoints live in
+  `Application/Passports` + `Api/Endpoints/PassportEndpoints.cs`: `GET/PUT
+  /api/admin/users/{id}/passport` accept any admin, validate fields, set
+  `retention_until` to at least today + 3 years, and fill contract passport tokens.
+  User deletion is pseudonymization; preserve signed documents/signatures and honor
+  `retention_until` plus contract + 3 years.
 - Rental deals live in `Application/Rentals` (`RentalDealService`, `IRentalRepository`,
   `ITBankClient`, `IQrCodeGenerator`, `IContractDocumentGenerator`) and
   `Api/Endpoints/RentalEndpoints.cs`. `POST /api/admin/rental-deals` reserves an
@@ -172,8 +178,9 @@
 - Contract rendering: `ContractDocumentGenerator` overlays values onto
   `Documents/Договор проката велосипеда — шаблон.pdf` using PDFsharp (pinned 6.2.0; 6.5.0
   throws a license exception) and the `contract-layout.json` slot map. Tokens may close
-  with `}}` or a single `}`. Passport placeholders are filled with dashes because no
-  passport data is collected. Settlement requisites come from `Rentals:SettlementRequisites`.
+  with `}}` or a single `}`. Passport series/number come from decrypted
+  `user_sensitive.passport_enc` when saved; otherwise placeholders are filled with
+  dashes. Settlement requisites come from `Rentals:SettlementRequisites`.
   Keep money in kopecks until the display layer.
 
 ## Frontend conventions

@@ -1302,6 +1302,16 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
+.passport-section {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.passport-form {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
 .admin-document-list {
   display: grid;
   gap: 0.75rem;

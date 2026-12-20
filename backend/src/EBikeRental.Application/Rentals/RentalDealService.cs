@@ -1,5 +1,6 @@
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Documents;
+using EBikeRental.Application.Passports;
 using EBikeRental.Domain.Entities;
 using EBikeRental.Domain.Enums;
 
@@ -64,6 +65,7 @@ public interface IRentalDealService
 public sealed class RentalDealService(
     IRentalRepository rentals,
     IDocumentSigningService documents,
+    IPassportDataService passports,
     IContractDocumentGenerator contractGenerator,
     IQrCodeGenerator qrCodes,
     ITBankClient tbank,
@@ -91,6 +93,8 @@ public sealed class RentalDealService(
         {
             return null;
         }
+
+        var passport = await passports.GetPassportDataAsync(user.Id, cancellationToken);
 
         var bike = await rentals.GetBikeAsync(command.BikeId, cancellationToken);
         if (bike is null)
@@ -125,8 +129,8 @@ public sealed class RentalDealService(
             BuildFullName(user),
             user.Phone,
             user.Email,
-            null,
-            null,
+            passport?.Series,
+            passport?.Number,
             periodStart,
             periodEnd,
             days,

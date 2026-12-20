@@ -3,6 +3,7 @@ import { useAuth } from '../features/auth/authContext'
 import { AdminBikeRequestsSection } from '../features/bikeRequests/AdminBikeRequestsSection'
 import { AdminAdminsSection } from '../features/documents/AdminAdminsSection'
 import { AdminDocumentsSection } from '../features/documents/AdminDocumentsSection'
+import { AdminPassportSection } from '../features/passport/AdminPassportSection'
 import { AdminRentalDealsSection } from '../features/rentals/AdminRentalDealsSection'
 
 export function AdminPage() {
@@ -29,6 +30,8 @@ export function AdminPage() {
       <AdminBikeRequestsSection />
 
       <AdminRentalDealsSection />
+
+      <AdminPassportSection />
 
       <AdminDocumentsSection />
 

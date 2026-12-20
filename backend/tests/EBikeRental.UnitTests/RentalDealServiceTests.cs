@@ -1,5 +1,6 @@
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Documents;
+using EBikeRental.Application.Passports;
 using EBikeRental.Application.Rentals;
 using EBikeRental.Domain.Entities;
 using EBikeRental.Domain.Enums;
@@ -52,6 +53,31 @@ public sealed class RentalDealServiceTests
         Assert.Equal(DocumentStatus.Draft, draft.Status);
         Assert.Equal(DocumentKind.RentalContract, draft.Kind);
         Assert.Equal(3, fixture.Documents.LastContent!.Length);
+    }
+
+    [Fact]
+    public async Task CreateAsync_FillsPassportDataIntoContract()
+    {
+        var fixture = new Fixture();
+        fixture.Passports.Data = new PassportData(
+            "1234",
+            "567890",
+            "ОВД района",
+            new DateOnly(2015, 3, 1),
+            "770-001");
+
+        await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 1),
+            null,
+            null);
+
+        Assert.NotNull(fixture.ContractGenerator.LastData);
+        Assert.Equal("1234", fixture.ContractGenerator.LastData!.PassportSeries);
+        Assert.Equal("567890", fixture.ContractGenerator.LastData!.PassportNumber);
     }
 
     [Fact]
@@ -330,7 +356,8 @@ public sealed class RentalDealServiceTests
             Service = new RentalDealService(
                 Rentals,
                 Documents,
-                new FakeContractGenerator(),
+                Passports,
+                ContractGenerator,
                 new FakeQrCodeGenerator(),
                 TBank,
                 new RentalsOptions
@@ -344,6 +371,8 @@ public sealed class RentalDealServiceTests
         public Bike Bike { get; }
         public FakeRentalRepository Rentals { get; } = new();
         public FakeDocumentSigningService Documents { get; } = new();
+        public FakePassportDataService Passports { get; } = new();
+        public FakeContractGenerator ContractGenerator { get; } = new();
         public FakeTBankClient TBank { get; } = new();
         public RentalDealService Service { get; }
 
@@ -597,7 +626,34 @@ public sealed class RentalDealServiceTests
 
     private sealed class FakeContractGenerator : IContractDocumentGenerator
     {
-        public byte[] Render(ContractDocumentData data) => [1, 2, 3];
+        public ContractDocumentData? LastData { get; private set; }
+
+        public byte[] Render(ContractDocumentData data)
+        {
+            LastData = data;
+            return [1, 2, 3];
+        }
+    }
+
+    private sealed class FakePassportDataService : IPassportDataService
+    {
+        public PassportData? Data { get; set; }
+
+        public Task<PassportProfile?> GetAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<PassportProfile?>(null);
+
+        public Task<PassportProfile?> SaveAsync(
+            Guid userId,
+            PassportDataInput input,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<PassportProfile?>(null);
+
+        public Task<PassportData?> GetPassportDataAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Data);
     }
 
     private sealed class FakeQrCodeGenerator : IQrCodeGenerator

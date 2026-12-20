@@ -5,6 +5,7 @@ using EBikeRental.Application.Auth;
 using EBikeRental.Application.Bikes;
 using EBikeRental.Application.BikeRequests;
 using EBikeRental.Application.Documents;
+using EBikeRental.Application.Passports;
 using EBikeRental.Application.Rentals;
 using EBikeRental.Application.Shop;
 using EBikeRental.Infrastructure;
@@ -42,6 +43,7 @@ builder.Services.AddScoped<IBikeRequestService, BikeRequestService>();
 builder.Services.AddScoped<PhoneAuthService>();
 builder.Services.AddScoped<AdminAuthService>();
 builder.Services.AddScoped<IDocumentSigningService, DocumentSigningService>();
+builder.Services.AddScoped<IPassportDataService, PassportDataService>();
 builder.Services.AddScoped<IRentalDealService, RentalDealService>();
 
 var shopOptions = builder.Configuration
@@ -185,6 +187,7 @@ app.MapShopEndpoints();
 app.MapAuthEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapDocumentEndpoints();
+app.MapPassportEndpoints();
 app.MapRentalEndpoints(app.Environment.IsDevelopment());
 app.MapBikeRequestEndpoints();
 

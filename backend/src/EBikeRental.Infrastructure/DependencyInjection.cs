@@ -1,8 +1,10 @@
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Auth;
+using EBikeRental.Application.Passports;
 using EBikeRental.Application.Rentals;
 using EBikeRental.Infrastructure.Auth;
 using EBikeRental.Infrastructure.Documents;
+using EBikeRental.Infrastructure.Passports;
 using EBikeRental.Infrastructure.Payments;
 using EBikeRental.Infrastructure.Persistence;
 using EBikeRental.Infrastructure.Persistence.Repositories;
@@ -66,11 +68,18 @@ public static class DependencyInjection
 
         ValidateSmsRuOptions(smsRuOptions);
 
+        var passportOptions = configuration
+            .GetSection(PassportOptions.SectionName)
+            .Get<PassportOptions>() ?? new PassportOptions();
+
+        ValidatePassportOptions(passportOptions);
+
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IBikeRepository, BikeRepository>();
         services.AddScoped<IBikeRequestRepository, BikeRequestRepository>();
         services.AddScoped<IAuthRepository, AuthRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
+        services.AddScoped<IPassportRepository, PassportRepository>();
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddSingleton<IPhotoStorage>(new LocalPhotoStorage(photoRoot));
         services.AddSingleton<IDocumentStorage>(new LocalDocumentStorage(documentRoot));
@@ -91,6 +100,8 @@ public static class DependencyInjection
 
         services.AddSingleton(authOptions);
         services.AddSingleton(authOptions.Phone);
+        services.AddSingleton(passportOptions);
+        services.AddSingleton<IPassportDataProtector, AesGcmPassportDataProtector>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<IAuthTokenIssuer, JwtTokenIssuer>();
@@ -140,5 +151,10 @@ public static class DependencyInjection
             throw new InvalidOperationException(
                 "SmsRu:TimeoutSeconds must be positive.");
         }
+    }
+
+    private static void ValidatePassportOptions(PassportOptions options)
+    {
+        _ = PassportOptions.ParseKey(options.EncryptionKey);
     }
 }
