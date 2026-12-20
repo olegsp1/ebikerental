@@ -124,8 +124,10 @@ CREATE TABLE bikes (
     safety_rules                text,                         -- правила безопасного использования
 
     -- коммерческие условия
-    daily_price_kop             int NOT NULL CHECK (daily_price_kop > 0),
-    deposit_kop                 int NOT NULL DEFAULT 0,       -- уберите, если залога нет
+    daily_price_kop                 int NOT NULL CHECK (daily_price_kop > 0),
+    daily_price_without_discount_kop int CHECK (daily_price_without_discount_kop IS NULL
+                                                OR daily_price_without_discount_kop > daily_price_kop),
+    deposit_kop                     int NOT NULL DEFAULT 0,   -- уберите, если залога нет
 
     status                      varchar(20) NOT NULL DEFAULT 'available'
                                 CHECK (status IN ('available','rented','service')),

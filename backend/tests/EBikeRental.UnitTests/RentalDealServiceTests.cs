@@ -56,6 +56,31 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_UsesDailyPriceIgnoringPriceWithoutDiscount()
+    {
+        var fixture = new Fixture();
+        fixture.Bike.DailyPriceWithoutDiscountKop = 70_000;
+
+        var result = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 2),
+            null,
+            null);
+
+        Assert.NotNull(result);
+        Assert.Equal(100_000, result!.AmountKop);
+        Assert.Equal(100_000, fixture.TBank.LastAmountKop);
+        Assert.Equal(50_000, fixture.ContractGenerator.LastData!.DailyPriceKop);
+        Assert.Equal(100_000, fixture.ContractGenerator.LastData!.TotalKop);
+
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        Assert.Equal(50_000, rental.DailyPriceKop);
+    }
+
+    [Fact]
     public async Task CreateAsync_FillsPassportDataIntoContract()
     {
         var fixture = new Fixture();

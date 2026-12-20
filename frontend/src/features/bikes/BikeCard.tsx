@@ -4,6 +4,7 @@ import { formatRubles, statusLabels } from './bikeDisplay'
 
 export function BikeCard({ bike }: { bike: Bike }) {
   const cover = bike.photos[0]
+  const oldPriceKop = bike.dailyPriceWithoutDiscountKop
 
   return (
     <Link className="bike-card bike-card--link" to={`/bikes/${bike.id}`}>
@@ -27,10 +28,15 @@ export function BikeCard({ bike }: { bike: Bike }) {
 
       <div className="bike-card__footer">
         <h3 className="bike-card__name">{bike.name}</h3>
-        <span className="price-badge">
-          {formatRubles(bike.dailyPriceKop)}
-          <small>/ день</small>
-        </span>
+        <div className="bike-card__price">
+          {oldPriceKop != null && (
+            <s className="price-old">{formatRubles(oldPriceKop)}</s>
+          )}
+          <span className="price-badge">
+            {formatRubles(bike.dailyPriceKop)}
+            <small>/ день</small>
+          </span>
+        </div>
       </div>
     </Link>
   )

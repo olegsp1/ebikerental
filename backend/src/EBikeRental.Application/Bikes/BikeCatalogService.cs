@@ -178,6 +178,14 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         ArgumentException.ThrowIfNullOrWhiteSpace(command.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(command.InventoryNo);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.DailyPriceKop);
+        if (command.DailyPriceWithoutDiscountKop is { } priceWithoutDiscount &&
+            priceWithoutDiscount <= command.DailyPriceKop)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(command.DailyPriceWithoutDiscountKop),
+                "Price without discount must be greater than the daily price.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegative(command.DepositKop);
 
         if (!Enum.IsDefined(command.Status))
@@ -210,6 +218,7 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         bike.ServiceLife = TrimOrNull(command.ServiceLife);
         bike.SafetyRules = TrimOrNull(command.SafetyRules);
         bike.DailyPriceKop = command.DailyPriceKop;
+        bike.DailyPriceWithoutDiscountKop = command.DailyPriceWithoutDiscountKop;
         bike.DepositKop = command.DepositKop;
         bike.Status = command.Status;
     }

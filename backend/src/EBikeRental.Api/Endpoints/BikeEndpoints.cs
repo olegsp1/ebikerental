@@ -265,6 +265,13 @@ public static class BikeEndpoints
             errors["dailyPriceKop"] = ["Daily price must be greater than zero."];
         }
 
+        if (request.DailyPriceWithoutDiscountKop is { } priceWithoutDiscount &&
+            priceWithoutDiscount <= request.DailyPriceKop)
+        {
+            errors["dailyPriceWithoutDiscountKop"] =
+                ["Price without discount must be greater than the daily price."];
+        }
+
         if (request.DepositKop < 0)
         {
             errors["depositKop"] = ["Deposit cannot be negative."];

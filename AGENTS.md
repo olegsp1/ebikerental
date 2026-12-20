@@ -36,6 +36,9 @@
   `Get-Content -Raw db/migrations/20261219_switch_to_daily_rental.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Apply the bike-request migration (adds `bike_requests`) to an existing DB:
   `Get-Content -Raw db/migrations/20261219_add_bike_requests.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the bike price-without-discount migration (adds nullable
+  `daily_price_without_discount_kop`) to an existing DB:
+  `Get-Content -Raw db/migrations/20261220_add_bike_price_without_discount.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -229,8 +232,11 @@
   Docker first-init mount.
 - Most PKs are UUIDs from `gen_random_uuid()`; `signing_events` uses `bigserial`.
   Timestamps are `timestamptz`; payment periods/due dates are `date`.
-- `bikes.daily_price_kop` is snapshotted into `rentals.daily_price_kop`; existing
-  rentals must not follow later bike price changes.
+- `bikes.daily_price_kop` is the current daily price and is snapshotted into
+  `rentals.daily_price_kop`; existing rentals must not follow later bike price changes.
+  `bikes.daily_price_without_discount_kop` is an optional old price shown struck through
+  when it is set and must be greater than `daily_price_kop`; NULL means there is no
+  discount. The current price is always `daily_price_kop`.
 - `bike_photos` rows cascade-delete with their bike; `sort_order` controls gallery order
   (uploaded photos get the next value). The actual files are outside PostgreSQL and are
   not covered by DB backups.

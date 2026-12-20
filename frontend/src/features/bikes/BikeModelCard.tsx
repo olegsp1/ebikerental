@@ -17,6 +17,13 @@ export function BikeModelCard({ model }: { model: BikeModelGroup }) {
   const priced = available.length > 0 ? available : model.bikes
   const minPrice = Math.min(...priced.map((bike) => bike.dailyPriceKop))
   const hasPriceRange = priced.some((bike) => bike.dailyPriceKop !== minPrice)
+  const oldPrices = priced.map((bike) => bike.dailyPriceWithoutDiscountKop)
+  const commonOldPrice =
+    oldPrices.length > 0 &&
+    oldPrices[0] != null &&
+    oldPrices.every((price) => price === oldPrices[0])
+      ? oldPrices[0]
+      : null
 
   return (
     <Link
@@ -47,11 +54,16 @@ export function BikeModelCard({ model }: { model: BikeModelGroup }) {
 
       <div className="bike-card__footer">
         <h3 className="bike-card__name">{model.name}</h3>
-        <span className="price-badge">
-          {hasPriceRange ? 'от ' : ''}
-          {formatRubles(minPrice)}
-          <small>/ день</small>
-        </span>
+        <div className="bike-card__price">
+          {commonOldPrice != null && (
+            <s className="price-old">{formatRubles(commonOldPrice)}</s>
+          )}
+          <span className="price-badge">
+            {hasPriceRange ? 'от ' : ''}
+            {formatRubles(minPrice)}
+            <small>/ день</small>
+          </span>
+        </div>
       </div>
     </Link>
   )

@@ -31,6 +31,7 @@ export interface Bike {
   serviceLife: string | null
   safetyRules: string | null
   dailyPriceKop: number
+  dailyPriceWithoutDiscountKop: number | null
   depositKop: number
   status: BikeStatus
   createdAt: string
@@ -60,6 +61,7 @@ export interface CreateBikePayload {
   serviceLife?: string | null
   safetyRules?: string | null
   dailyPriceKop: number
+  dailyPriceWithoutDiscountKop?: number | null
   depositKop: number
   status?: BikeStatus
 }

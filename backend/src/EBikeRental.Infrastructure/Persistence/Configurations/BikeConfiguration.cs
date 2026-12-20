@@ -39,6 +39,8 @@ public sealed class BikeConfiguration : IEntityTypeConfiguration<Bike>
         builder.Property(x => x.SafetyRules).HasColumnName("safety_rules");
 
         builder.Property(x => x.DailyPriceKop).HasColumnName("daily_price_kop").IsRequired();
+        builder.Property(x => x.DailyPriceWithoutDiscountKop)
+            .HasColumnName("daily_price_without_discount_kop");
         builder.Property(x => x.DepositKop).HasColumnName("deposit_kop").IsRequired();
         builder.Property(x => x.Status)
             .HasColumnName("status")

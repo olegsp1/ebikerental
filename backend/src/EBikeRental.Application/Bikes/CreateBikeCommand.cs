@@ -29,6 +29,7 @@ public sealed record CreateBikeCommand
     public string? SafetyRules { get; init; }
 
     public required int DailyPriceKop { get; init; }
+    public int? DailyPriceWithoutDiscountKop { get; init; }
     public int DepositKop { get; init; }
     public BikeStatus Status { get; init; } = BikeStatus.Available;
 }

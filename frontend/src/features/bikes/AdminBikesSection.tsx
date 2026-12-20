@@ -37,6 +37,7 @@ interface BikeFormState {
   serviceLife: string
   safetyRules: string
   dailyPriceRub: string
+  dailyPriceWithoutDiscountRub: string
   depositRub: string
   status: BikeStatus
 }
@@ -64,6 +65,7 @@ const emptyForm: BikeFormState = {
   serviceLife: '',
   safetyRules: '',
   dailyPriceRub: '1500',
+  dailyPriceWithoutDiscountRub: '',
   depositRub: '5000',
   status: 'available',
 }
@@ -102,6 +104,10 @@ function bikeToForm(bike: Bike): BikeFormState {
     serviceLife: bike.serviceLife ?? '',
     safetyRules: bike.safetyRules ?? '',
     dailyPriceRub: (bike.dailyPriceKop / 100).toString(),
+    dailyPriceWithoutDiscountRub:
+      bike.dailyPriceWithoutDiscountKop != null
+        ? (bike.dailyPriceWithoutDiscountKop / 100).toString()
+        : '',
     depositRub: (bike.depositKop / 100).toString(),
     status: bike.status,
   }
@@ -337,6 +343,9 @@ export function AdminBikesSection() {
       serviceLife: form.serviceLife || null,
       safetyRules: form.safetyRules || null,
       dailyPriceKop: Math.round(Number(form.dailyPriceRub) * 100),
+      dailyPriceWithoutDiscountKop: form.dailyPriceWithoutDiscountRub.trim()
+        ? Math.round(Number(form.dailyPriceWithoutDiscountRub) * 100)
+        : null,
       depositKop: Math.round(Number(form.depositRub || '0') * 100),
       status: form.status,
     }
@@ -589,6 +598,15 @@ export function AdminBikesSection() {
                 required
               />
               <Field
+                label="Цена без скидки, ₽"
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={form.dailyPriceWithoutDiscountRub}
+                onChange={(value) => updateField('dailyPriceWithoutDiscountRub', value)}
+                placeholder="Пусто — без скидки"
+              />
+              <Field
                 label="Залог, ₽"
                 type="number"
                 step="0.01"
@@ -716,6 +734,14 @@ export function AdminBikesSection() {
                   <strong>{bike.name}</strong>
                   <span className="muted">
                     Инв. № {bike.inventoryNo} · {formatRubles(bike.dailyPriceKop)} / день
+                    {bike.dailyPriceWithoutDiscountKop != null && (
+                      <>
+                        {' '}
+                        <s className="price-old">
+                          {formatRubles(bike.dailyPriceWithoutDiscountKop)}
+                        </s>
+                      </>
+                    )}
                     {' · '}Залог {formatRubles(bike.depositKop)}
                   </span>
                   <span className="admin-bike-row__rental">

@@ -24,6 +24,7 @@ Content-Type: application/json
   "battery": "48V 15Ah",
   "maxSpeedKmh": 45,
   "dailyPriceKop": 50000,
+  "dailyPriceWithoutDiscountKop": 70000,
   "depositKop": 500000
 }
 

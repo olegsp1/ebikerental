@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { RequireAuth } from '../features/auth/RequireAuth'
 import { AccountPage } from '../pages/AccountPage'
@@ -9,7 +9,6 @@ import { AdminPage } from '../pages/AdminPage'
 import { BikeDetailPage } from '../pages/BikeDetailPage'
 import { HomePage } from '../pages/HomePage'
 import { LoginPage } from '../pages/LoginPage'
-import { NotFoundPage } from '../pages/NotFoundPage'
 import { OfferPage } from '../pages/OfferPage'
 import { PrivacyPage } from '../pages/PrivacyPage'
 
@@ -56,7 +55,7 @@ export const router = createBrowserRouter([
           </RequireAuth>
         ),
       },
-      { path: '*', element: <NotFoundPage /> },
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
 ])

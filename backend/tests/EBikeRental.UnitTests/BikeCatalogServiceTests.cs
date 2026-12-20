@@ -68,6 +68,52 @@ public sealed class BikeCatalogServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_PersistsDailyPriceWithoutDiscount()
+    {
+        var repository = new FakeBikeRepository();
+        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+
+        var bike = await service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0003",
+            DailyPriceKop = 250_000,
+            DailyPriceWithoutDiscountKop = 350_000
+        });
+
+        Assert.Equal(250_000, bike.DailyPriceKop);
+        Assert.Equal(350_000, bike.DailyPriceWithoutDiscountKop);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsPriceWithoutDiscountNotGreaterThanDailyPrice()
+    {
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0004",
+            DailyPriceKop = 350_000,
+            DailyPriceWithoutDiscountKop = 350_000
+        }));
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsNonPositivePriceWithoutDiscount()
+    {
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0005",
+            DailyPriceKop = 350_000,
+            DailyPriceWithoutDiscountKop = 0
+        }));
+    }
+
+    [Fact]
     public async Task UpdateStatusAsync_UpdatesExistingBike()
     {
         var bike = new Bike
