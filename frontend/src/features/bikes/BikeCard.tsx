@@ -28,8 +28,8 @@ export function BikeCard({ bike }: { bike: Bike }) {
       <div className="bike-card__footer">
         <h3 className="bike-card__name">{bike.name}</h3>
         <span className="price-badge">
-          {formatRubles(bike.weeklyPriceKop)}
-          <small>/ нед.</small>
+          {formatRubles(bike.dailyPriceKop)}
+          <small>/ день</small>
         </span>
       </div>
     </Link>

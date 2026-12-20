@@ -80,7 +80,10 @@ public static class AuthEndpoints
                         request.LastName ?? string.Empty,
                         request.FirstName ?? string.Empty,
                         request.MiddleName,
-                        birthDate),
+                        birthDate,
+                        request.Email,
+                        request.PrivacyPolicyAccepted,
+                        request.PersonalDataConsentAccepted),
                     cancellationToken);
 
                 return Results.Ok(AuthSessionResponse.FromSession(session));

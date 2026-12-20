@@ -62,7 +62,7 @@ public sealed record ContractDocumentData(
     string BikeName,
     string BikeInventoryNo,
     string? BikeSerialNo,
-    int WeeklyPriceKop,
+    int DailyPriceKop,
     int TotalKop,
     int DepositKop,
     ContractRequisites Requisites);

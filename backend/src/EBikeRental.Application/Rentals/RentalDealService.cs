@@ -70,7 +70,7 @@ public sealed class RentalDealService(
     RentalsOptions options,
     TimeProvider clock) : IRentalDealService
 {
-    private const int MaxWeeks = 52;
+    private const int MaxDays = 365;
     private const int PendingBatchSize = 50;
 
     public async Task<RentalDealView?> CreateAsync(
@@ -79,11 +79,11 @@ public sealed class RentalDealService(
         string? userAgent,
         CancellationToken cancellationToken = default)
     {
-        if (command.Weeks is < 1 or > MaxWeeks)
+        if (command.Days is < 1 or > MaxDays)
         {
             throw new RentalDealException(
                 "invalid_period",
-                $"Срок аренды должен быть от 1 до {MaxWeeks} недель.");
+                $"Срок аренды должен быть от 1 до {MaxDays} дней.");
         }
 
         var user = await rentals.GetUserAsync(command.UserId, cancellationToken);
@@ -111,9 +111,9 @@ public sealed class RentalDealService(
         var periodStart = command.StartDate is null || command.StartDate < today
             ? today
             : command.StartDate.Value;
-        var days = command.Weeks * 7;
+        var days = command.Days;
         var periodEnd = periodStart.AddDays(days - 1);
-        var amountKop = checked(bike.WeeklyPriceKop * command.Weeks);
+        var amountKop = checked(bike.DailyPriceKop * days);
 
         var now = clock.GetUtcNow();
         var rentalId = Guid.NewGuid();
@@ -133,7 +133,7 @@ public sealed class RentalDealService(
             bike.Name,
             bike.InventoryNo,
             bike.SerialNo,
-            bike.WeeklyPriceKop,
+            bike.DailyPriceKop,
             amountKop,
             bike.DepositKop,
             new ContractRequisites(
@@ -171,7 +171,7 @@ public sealed class RentalDealService(
             UserId = user.Id,
             BikeId = bike.Id,
             ContractDocumentId = document.Document.Id,
-            WeeklyPriceKop = bike.WeeklyPriceKop,
+            DailyPriceKop = bike.DailyPriceKop,
             DepositKop = bike.DepositKop,
             StartedAt = now,
             NextPaymentDue = periodEnd.AddDays(1),
@@ -183,7 +183,7 @@ public sealed class RentalDealService(
             Id = Guid.NewGuid(),
             UserId = user.Id,
             RentalId = rental.Id,
-            Kind = PaymentKind.Weekly,
+            Kind = PaymentKind.Daily,
             PeriodStart = periodStart,
             PeriodEnd = periodEnd,
             AmountKop = amountKop,
@@ -547,8 +547,8 @@ public sealed class RentalDealService(
             payment is null || payment.PeriodStart is null || payment.PeriodEnd is null
                 ? 0
                 : payment.PeriodEnd.Value.DayNumber - payment.PeriodStart.Value.DayNumber + 1,
-            rental.WeeklyPriceKop,
-            payment?.AmountKop ?? rental.WeeklyPriceKop,
+            rental.DailyPriceKop,
+            payment?.AmountKop ?? rental.DailyPriceKop,
             rental.DepositKop,
             rental.StartedAt,
             rental.Status.ToString().ToLowerInvariant(),

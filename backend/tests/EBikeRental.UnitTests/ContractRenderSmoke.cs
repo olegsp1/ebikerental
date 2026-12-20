@@ -39,7 +39,7 @@ public sealed class ContractRenderSmoke
             "Elberg A-900",
             "INV-001",
             "SN-001",
-            350000,
+            50000,
             350000,
             500000,
             requisites);

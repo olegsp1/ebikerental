@@ -177,7 +177,7 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(command.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(command.InventoryNo);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.WeeklyPriceKop);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.DailyPriceKop);
         ArgumentOutOfRangeException.ThrowIfNegative(command.DepositKop);
 
         if (!Enum.IsDefined(command.Status))
@@ -209,7 +209,7 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         bike.WarrantyInfo = TrimOrNull(command.WarrantyInfo);
         bike.ServiceLife = TrimOrNull(command.ServiceLife);
         bike.SafetyRules = TrimOrNull(command.SafetyRules);
-        bike.WeeklyPriceKop = command.WeeklyPriceKop;
+        bike.DailyPriceKop = command.DailyPriceKop;
         bike.DepositKop = command.DepositKop;
         bike.Status = command.Status;
     }

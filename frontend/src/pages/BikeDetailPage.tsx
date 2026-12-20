@@ -1,12 +1,44 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useMutation } from '@tanstack/react-query'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { bikeRequestsApi } from '../api/bikeRequests'
+import { useAuth } from '../features/auth/authContext'
 import { formatRubles, statusLabels } from '../features/bikes/bikeDisplay'
 import { useBike } from '../features/bikes/useBikes'
 
 export function BikeDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { data: bike, isLoading, isError, error } = useBike(id)
+  const { session } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null)
+  const [requestState, setRequestState] = useState<{
+    bikeId: string
+    tone: 'success' | 'error'
+    text: string
+  } | null>(null)
+
+  const requestMutation = useMutation({
+    mutationFn: (bikeId: string) => bikeRequestsApi.create(bikeId),
+    onSuccess: (_request, bikeId) => {
+      setRequestState({
+        bikeId,
+        tone: 'success',
+        text: 'Заявка подана. Администратор свяжется с вами.',
+      })
+    },
+    onError: (requestError, bikeId) => {
+      setRequestState({
+        bikeId,
+        tone: 'error',
+        text:
+          requestError instanceof Error
+            ? requestError.message
+            : 'Не удалось подать заявку.',
+      })
+    },
+  })
 
   if (isLoading) {
     return <p>Загрузка велосипеда…</p>
@@ -65,6 +97,23 @@ export function BikeDetailPage() {
 
   const description = bike.description?.trim()
   const safetyRules = bike.safetyRules?.trim()
+  const currentRequestState =
+    requestState?.bikeId === bike.id ? requestState : null
+  const requestSubmitted = currentRequestState?.tone === 'success'
+
+  function handleBikeRequest() {
+    if (!bike) {
+      return
+    }
+
+    if (session?.role !== 'customer') {
+      const returnTo = `${location.pathname}${location.search}`
+      navigate(`/login?returnTo=${encodeURIComponent(returnTo)}`)
+      return
+    }
+
+    requestMutation.mutate(bike.id)
+  }
 
   return (
     <section className="bike-detail">
@@ -129,11 +178,42 @@ export function BikeDetailPage() {
           </div>
 
           <div className="bike-card__footer">
-            <strong>{formatRubles(bike.weeklyPriceKop)}</strong>
-            <span className="muted">/ неделя</span>
+            <strong>{formatRubles(bike.dailyPriceKop)}</strong>
+            <span className="muted">/ день</span>
           </div>
 
           <p className="muted">Залог: {formatRubles(bike.depositKop)}</p>
+
+          {session?.role !== 'admin' && (
+            <div className="bike-detail__request">
+              <button
+                className="button"
+                type="button"
+                disabled={requestMutation.isPending || requestSubmitted}
+                onClick={handleBikeRequest}
+              >
+                {requestMutation.isPending
+                  ? 'Отправка…'
+                  : requestSubmitted
+                    ? 'Заявка подана'
+                    : 'Подать заявку'}
+              </button>
+              {!session && (
+                <p className="muted">
+                  Войдите или зарегистрируйтесь, чтобы подать заявку.
+                </p>
+              )}
+              {currentRequestState && (
+                <p
+                  className={
+                    currentRequestState.tone === 'success' ? 'success' : 'error'
+                  }
+                >
+                  {currentRequestState.text}
+                </p>
+              )}
+            </div>
+          )}
 
           {specs.length > 0 && (
             <dl className="specs specs--detail">

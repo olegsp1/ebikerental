@@ -45,7 +45,10 @@ public sealed record RegisterPhoneRequest(
     string? LastName,
     string? FirstName,
     string? MiddleName,
-    string? BirthDate);
+    string? BirthDate,
+    string? Email,
+    bool PrivacyPolicyAccepted,
+    bool PersonalDataConsentAccepted);
 
 public sealed record AdminCreateRequest(string? Login, string? Password);
 

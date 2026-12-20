@@ -11,7 +11,7 @@ public sealed record CreateRentalDealCommand(
     Guid UserId,
     Guid BikeId,
     DateOnly? StartDate,
-    int Weeks);
+    int Days);
 
 public sealed record RentalDealView(
     Guid Id,
@@ -24,7 +24,7 @@ public sealed record RentalDealView(
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
     int Days,
-    int WeeklyPriceKop,
+    int DailyPriceKop,
     int AmountKop,
     int DepositKop,
     DateTimeOffset CreatedAt,

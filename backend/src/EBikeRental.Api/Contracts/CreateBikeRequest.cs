@@ -25,7 +25,7 @@ public sealed record CreateBikeRequest(
     string? WarrantyInfo,
     string? ServiceLife,
     string? SafetyRules,
-    int WeeklyPriceKop,
+    int DailyPriceKop,
     int DepositKop,
     string? Status)
 {
@@ -52,7 +52,7 @@ public sealed record CreateBikeRequest(
         WarrantyInfo = WarrantyInfo,
         ServiceLife = ServiceLife,
         SafetyRules = SafetyRules,
-        WeeklyPriceKop = WeeklyPriceKop,
+        DailyPriceKop = DailyPriceKop,
         DepositKop = DepositKop,
         Status = ParseStatus(Status)
     };

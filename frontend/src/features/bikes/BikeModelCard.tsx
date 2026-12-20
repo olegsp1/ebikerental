@@ -15,8 +15,8 @@ export function BikeModelCard({ model }: { model: BikeModelGroup }) {
     model.bikes.find((bike) => bike.photos.length > 0)
   const cover = coverBike?.photos[0]
   const priced = available.length > 0 ? available : model.bikes
-  const minPrice = Math.min(...priced.map((bike) => bike.weeklyPriceKop))
-  const hasPriceRange = priced.some((bike) => bike.weeklyPriceKop !== minPrice)
+  const minPrice = Math.min(...priced.map((bike) => bike.dailyPriceKop))
+  const hasPriceRange = priced.some((bike) => bike.dailyPriceKop !== minPrice)
 
   return (
     <Link
@@ -50,7 +50,7 @@ export function BikeModelCard({ model }: { model: BikeModelGroup }) {
         <span className="price-badge">
           {hasPriceRange ? 'от ' : ''}
           {formatRubles(minPrice)}
-          <small>/ нед.</small>
+          <small>/ день</small>
         </span>
       </div>
     </Link>

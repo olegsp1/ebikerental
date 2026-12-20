@@ -1,3 +1,6 @@
+using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text;
 using EBikeRental.Domain.Entities;
 using EBikeRental.Domain.Enums;
 
@@ -10,6 +13,7 @@ public sealed class PhoneAuthService(
     PhoneAuthOptions options,
     TimeProvider timeProvider)
 {
+    private const string RegistrationConsentVersion = "2026-12-20";
     /// <summary>
     /// Starts a call-back verification: the provider returns the numbers the customer
     /// has to call from their own phone. No SMS code is generated or stored.
@@ -140,6 +144,19 @@ public sealed class PhoneAuthService(
             throw new AuthException("invalid_profile", "Заполните данные профиля.");
         }
 
+        if (!profile.PrivacyPolicyAccepted || !profile.PersonalDataConsentAccepted)
+        {
+            throw new AuthException(
+                "consent_required",
+                "Необходимо подтвердить ознакомление с политикой и согласие на обработку персональных данных.");
+        }
+
+        var email = profile.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (email.Length == 0 || email.Length > 255 || !IsValidEmail(email))
+        {
+            throw new AuthException("invalid_email", "Укажите корректный адрес электронной почты.");
+        }
+
         var lastName = profile.LastName?.Trim() ?? string.Empty;
         var firstName = profile.FirstName?.Trim() ?? string.Empty;
         var middleName = string.IsNullOrWhiteSpace(profile.MiddleName)
@@ -172,10 +189,19 @@ public sealed class PhoneAuthService(
             return tokenIssuer.IssueCustomerToken(existing);
         }
 
+        if (await repository.FindUserByEmailAsync(email, cancellationToken) is not null)
+        {
+            throw new AuthException(
+                "email_taken",
+                "Пользователь с такой почтой уже зарегистрирован.",
+                409);
+        }
+
         var user = new User
         {
             Id = Guid.NewGuid(),
             Phone = phone,
+            Email = email,
             LastName = lastName,
             FirstName = firstName,
             MiddleName = middleName,
@@ -186,10 +212,62 @@ public sealed class PhoneAuthService(
         };
 
         await repository.AddUserAsync(user, cancellationToken);
+        await AddRegistrationAcceptanceAsync(
+            user.Id,
+            LegalDocumentType.PrivacyPolicy,
+            now,
+            cancellationToken);
+        await AddRegistrationAcceptanceAsync(
+            user.Id,
+            LegalDocumentType.PdConsent,
+            now,
+            cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
 
         return tokenIssuer.IssueCustomerToken(user);
     }
+
+    private async Task AddRegistrationAcceptanceAsync(
+        Guid userId,
+        LegalDocumentType type,
+        DateTimeOffset acceptedAt,
+        CancellationToken cancellationToken)
+    {
+        var document = await repository.FindLegalDocumentAsync(
+            type,
+            RegistrationConsentVersion,
+            cancellationToken);
+
+        if (document is null)
+        {
+            document = new LegalDocument
+            {
+                Id = Guid.NewGuid(),
+                DocType = type,
+                Version = RegistrationConsentVersion,
+                ContentHash = Sha256Hex($"{type}:{RegistrationConsentVersion}:registration"),
+                PublishedAt = acceptedAt
+            };
+            await repository.AddLegalDocumentAsync(document, cancellationToken);
+        }
+
+        await repository.AddAcceptanceAsync(
+            new UserAcceptance
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                DocumentId = document.Id,
+                AcceptedAt = acceptedAt
+            },
+            cancellationToken);
+    }
+
+    private static bool IsValidEmail(string email)
+        => MailAddress.TryCreate(email, out var parsed)
+           && string.Equals(parsed.Address, email, StringComparison.OrdinalIgnoreCase);
+
+    private static string Sha256Hex(string value)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     private static void EnsureCustomerIsActive(User user)
     {

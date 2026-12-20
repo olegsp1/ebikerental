@@ -21,7 +21,7 @@ public sealed class RentalDealServiceTests
                 fixture.User.Id,
                 fixture.Bike.Id,
                 new DateOnly(2026, 12, 10),
-                Weeks: 2),
+                Days: 14),
             "127.0.0.1",
             "unit-test");
 
@@ -38,12 +38,12 @@ public sealed class RentalDealServiceTests
 
         var rental = Assert.Single(fixture.Rentals.Rentals);
         Assert.Equal(RentalStatus.Active, rental.Status);
-        Assert.Equal(350_000, rental.WeeklyPriceKop);
+        Assert.Equal(50_000, rental.DailyPriceKop);
         Assert.Equal(500_000, rental.DepositKop);
 
         var payment = Assert.Single(fixture.Rentals.Payments);
         Assert.Equal(700_000, payment.AmountKop);
-        Assert.Equal(PaymentKind.Weekly, payment.Kind);
+        Assert.Equal(PaymentKind.Daily, payment.Kind);
         Assert.Equal("payment-1", payment.ProviderTxId);
         Assert.Equal(1, fixture.TBank.InitCalls);
         Assert.Equal(700_000, fixture.TBank.LastAmountKop);
@@ -78,7 +78,7 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_ValidatesWeeks()
+    public async Task CreateAsync_ValidatesDays()
     {
         var fixture = new Fixture();
 
@@ -87,8 +87,14 @@ public sealed class RentalDealServiceTests
                 new CreateRentalDealCommand(fixture.User.Id, fixture.Bike.Id, null, 0),
                 null,
                 null));
-
         Assert.Equal("invalid_period", exception.Code);
+
+        var tooLong = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreateAsync(
+                new CreateRentalDealCommand(fixture.User.Id, fixture.Bike.Id, null, 366),
+                null,
+                null));
+        Assert.Equal("invalid_period", tooLong.Code);
     }
 
     [Fact]
@@ -312,7 +318,7 @@ public sealed class RentalDealServiceTests
                 Id = Guid.NewGuid(),
                 Name = "Elberg A-900",
                 InventoryNo = "INV-001",
-                WeeklyPriceKop = 350_000,
+                DailyPriceKop = 50_000,
                 DepositKop = 500_000,
                 Status = BikeStatus.Available,
                 CreatedAt = Now
@@ -351,7 +357,7 @@ public sealed class RentalDealServiceTests
                 BikeId = Bike.Id,
                 ContractDocumentId = document.Id,
                 ContractDocument = document,
-                WeeklyPriceKop = Bike.WeeklyPriceKop,
+                DailyPriceKop = Bike.DailyPriceKop,
                 DepositKop = Bike.DepositKop,
                 StartedAt = Now,
                 Status = RentalStatus.Active,
@@ -364,7 +370,7 @@ public sealed class RentalDealServiceTests
                 Id = Guid.NewGuid(),
                 UserId = User.Id,
                 RentalId = rental.Id,
-                Kind = PaymentKind.Weekly,
+                Kind = PaymentKind.Daily,
                 PeriodStart = new DateOnly(2026, 12, 7),
                 PeriodEnd = new DateOnly(2026, 12, 13),
                 AmountKop = 350_000,

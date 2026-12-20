@@ -30,7 +30,7 @@ public sealed class Bike
     public string? ServiceLife { get; set; }
     public string? SafetyRules { get; set; }
 
-    public int WeeklyPriceKop { get; set; }
+    public int DailyPriceKop { get; set; }
     public int DepositKop { get; set; }
     public BikeStatus Status { get; set; } = BikeStatus.Available;
     public DateTimeOffset CreatedAt { get; set; }

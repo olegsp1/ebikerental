@@ -1,4 +1,4 @@
--- Схема БД: аренда электровелосипедов физлицам, еженедельная оплата, ПЭП через внешний сервис СМС-подписи (PostgreSQL)
+-- Схема БД: аренда электровелосипедов физлицам, посуточная оплата, ПЭП через внешний сервис СМС-подписи (PostgreSQL)
 -- Без геотреков, без тарифов, без служебных таблиц запросов и журнала доступа к ПДн.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -124,7 +124,7 @@ CREATE TABLE bikes (
     safety_rules                text,                         -- правила безопасного использования
 
     -- коммерческие условия
-    weekly_price_kop            int NOT NULL CHECK (weekly_price_kop > 0),
+    daily_price_kop             int NOT NULL CHECK (daily_price_kop > 0),
     deposit_kop                 int NOT NULL DEFAULT 0,       -- уберите, если залога нет
 
     status                      varchar(20) NOT NULL DEFAULT 'available'
@@ -142,6 +142,16 @@ CREATE TABLE bike_photos (
 );
 
 CREATE INDEX ix_bike_photos_bike_sort ON bike_photos (bike_id, sort_order);
+
+-- ============ Заявки на аренду ============
+CREATE TABLE bike_requests (
+    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id     uuid NOT NULL REFERENCES users(id),
+    bike_id     uuid NOT NULL REFERENCES bikes(id) ON DELETE CASCADE,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT uq_bike_requests_user_bike UNIQUE (user_id, bike_id)
+);
+CREATE INDEX idx_bike_requests_created ON bike_requests (created_at DESC);
 
 -- ============ Электронные документы и подпись ============
 CREATE TABLE signable_documents (                            -- конкретный документ клиента
@@ -200,10 +210,10 @@ CREATE TABLE rentals (
     user_id                 uuid NOT NULL REFERENCES users(id),
     bike_id                 uuid NOT NULL REFERENCES bikes(id),
     contract_document_id    uuid NOT NULL REFERENCES signable_documents(id),
-    weekly_price_kop        int NOT NULL,                     -- цена, зафиксированная в договоре
+    daily_price_kop         int NOT NULL,                     -- цена за сутки, зафиксированная в договоре
     deposit_kop             int NOT NULL DEFAULT 0,
     started_at              timestamptz NOT NULL DEFAULT now(),
-    next_payment_due        date,                             -- следующий еженедельный платёж
+    next_payment_due        date,                             -- следующий платёж по аренде
     ended_at                timestamptz,
     status                  varchar(20) NOT NULL DEFAULT 'active'
                             CHECK (status IN ('active','finished','cancelled','disputed'))
@@ -249,8 +259,8 @@ CREATE TABLE payments (
     rental_id       uuid NOT NULL REFERENCES rentals(id),
     method_id       uuid REFERENCES payment_methods(id),
     kind            varchar(20) NOT NULL
-                    CHECK (kind IN ('weekly','deposit_hold','deposit_release','refund','penalty')),
-    period_start    date,                                     -- за какую неделю платёж
+                    CHECK (kind IN ('daily','deposit_hold','deposit_release','refund','penalty')),
+    period_start    date,                                     -- начало оплаченного периода (сутки)
     period_end      date,
     amount_kop      int NOT NULL,
     status          varchar(20) NOT NULL

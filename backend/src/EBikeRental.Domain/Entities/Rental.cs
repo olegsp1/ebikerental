@@ -8,7 +8,7 @@ public sealed class Rental
     public Guid UserId { get; set; }
     public Guid BikeId { get; set; }
     public Guid ContractDocumentId { get; set; }
-    public int WeeklyPriceKop { get; set; }
+    public int DailyPriceKop { get; set; }
     public int DepositKop { get; set; }
     public DateTimeOffset StartedAt { get; set; }
     public DateOnly? NextPaymentDue { get; set; }

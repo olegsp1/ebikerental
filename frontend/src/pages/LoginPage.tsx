@@ -15,7 +15,13 @@ const initialProfile = {
   firstName: '',
   middleName: '',
   birthDate: '',
+  email: '',
+  privacyPolicyAccepted: false,
+  personalDataConsentAccepted: false,
 }
+
+const privacyPolicyUrl = '/docs/privacy_policy_final.pdf'
+const personalDataConsentUrl = `/docs/${encodeURIComponent('сonsent_Personal_Data.pdf')}`
 
 const maxBirthDate = new Date().toISOString().slice(0, 10)
 
@@ -43,7 +49,10 @@ export function LoginPage() {
   const [profile, setProfile] = useState(initialProfile)
 
   const requested = safeReturnTo(searchParams.get('returnTo'), '/account')
-  const target = requested.startsWith('/account') ? requested : '/account'
+  const target =
+    requested.startsWith('/account') || requested.startsWith('/bikes/')
+      ? requested
+      : '/account'
 
   const completeLogin = useCallback(
     (session: AuthSession) => {
@@ -106,6 +115,9 @@ export function LoginPage() {
         firstName: profile.firstName,
         middleName: profile.middleName.trim() || null,
         birthDate: profile.birthDate,
+        email: profile.email,
+        privacyPolicyAccepted: profile.privacyPolicyAccepted,
+        personalDataConsentAccepted: profile.personalDataConsentAccepted,
       })
     },
     onSuccess: completeLogin,
@@ -133,6 +145,9 @@ export function LoginPage() {
 
   function handleRegisterPhone(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!profile.privacyPolicyAccepted || !profile.personalDataConsentAccepted) {
+      return
+    }
     registerPhone.mutate()
   }
 
@@ -262,8 +277,77 @@ export function LoginPage() {
                 required
               />
             </label>
+            <label className="field-wide">
+              Электронная почта
+              <input
+                type="email"
+                value={profile.email}
+                onChange={(event) =>
+                  setProfile((current) => ({ ...current, email: event.target.value }))
+                }
+                placeholder="name@example.com"
+                autoComplete="email"
+                required
+              />
+            </label>
           </div>
-          <button className="button" type="submit" disabled={registerPhone.isPending}>
+          <div className="consent-list">
+            <label className="consent-field">
+              <input
+                type="checkbox"
+                checked={profile.privacyPolicyAccepted}
+                onChange={(event) =>
+                  setProfile((current) => ({
+                    ...current,
+                    privacyPolicyAccepted: event.target.checked,
+                  }))
+                }
+                required
+              />
+              <span>
+                Я ознакомился с{' '}
+                <a
+                  href={privacyPolicyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  политикой обработки персональных данных
+                </a>
+              </span>
+            </label>
+            <label className="consent-field">
+              <input
+                type="checkbox"
+                checked={profile.personalDataConsentAccepted}
+                onChange={(event) =>
+                  setProfile((current) => ({
+                    ...current,
+                    personalDataConsentAccepted: event.target.checked,
+                  }))
+                }
+                required
+              />
+              <span>
+                Я предоставляю{' '}
+                <a
+                  href={personalDataConsentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  согласие на обработку персональных данных
+                </a>
+              </span>
+            </label>
+          </div>
+          <button
+            className="button"
+            type="submit"
+            disabled={
+              registerPhone.isPending ||
+              !profile.privacyPolicyAccepted ||
+              !profile.personalDataConsentAccepted
+            }
+          >
             {registerPhone.isPending ? 'Создание…' : 'Создать аккаунт'}
           </button>
         </form>

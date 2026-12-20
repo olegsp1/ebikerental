@@ -42,7 +42,7 @@ public static class RentalEndpoints
                         request.UserId,
                         request.BikeId,
                         request.StartDate,
-                        request.Weeks ?? 1),
+                        request.Days ?? 1),
                     http.HttpContext.Connection.RemoteIpAddress?.ToString(),
                     http.Headers.UserAgent.ToString(),
                     cancellationToken);

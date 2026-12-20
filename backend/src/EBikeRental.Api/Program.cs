@@ -3,6 +3,7 @@ using EBikeRental.Api.BackgroundServices;
 using EBikeRental.Api.Endpoints;
 using EBikeRental.Application.Auth;
 using EBikeRental.Application.Bikes;
+using EBikeRental.Application.BikeRequests;
 using EBikeRental.Application.Documents;
 using EBikeRental.Application.Rentals;
 using EBikeRental.Application.Shop;
@@ -37,6 +38,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IBikeCatalogService, BikeCatalogService>();
+builder.Services.AddScoped<IBikeRequestService, BikeRequestService>();
 builder.Services.AddScoped<PhoneAuthService>();
 builder.Services.AddScoped<AdminAuthService>();
 builder.Services.AddScoped<IDocumentSigningService, DocumentSigningService>();
@@ -184,6 +186,7 @@ app.MapAuthEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapDocumentEndpoints();
 app.MapRentalEndpoints(app.Environment.IsDevelopment());
+app.MapBikeRequestEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

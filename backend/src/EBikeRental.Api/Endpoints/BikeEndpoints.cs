@@ -260,9 +260,9 @@ public static class BikeEndpoints
             errors["inventoryNo"] = ["Inventory number is required."];
         }
 
-        if (request.WeeklyPriceKop <= 0)
+        if (request.DailyPriceKop <= 0)
         {
-            errors["weeklyPriceKop"] = ["Weekly price must be greater than zero."];
+            errors["dailyPriceKop"] = ["Daily price must be greater than zero."];
         }
 
         if (request.DepositKop < 0)

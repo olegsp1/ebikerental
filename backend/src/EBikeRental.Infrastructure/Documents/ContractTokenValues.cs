@@ -28,7 +28,7 @@ internal static class ContractTokenValues
 
             ["ПОЗИЦИЯ_1_НАЗВАНИЕ"] = data.BikeName,
             ["ПОЗИЦИЯ_1_ИНВ"] = data.BikeInventoryNo,
-            ["ПОЗИЦИЯ_1_СТАВКА"] = FormatMoney(data.WeeklyPriceKop / 7),
+            ["ПОЗИЦИЯ_1_СТАВКА"] = FormatMoney(data.DailyPriceKop),
             ["ПОЗИЦИЯ_1_СУММА"] = total,
             ["ПОЗИЦИЯ_1_КОМПЛЕКТНОСТЬ"] = "Стандартная",
             ["ПОЗИЦИЯ_1_СОСТОЯНИЕ"] = "Исправен",

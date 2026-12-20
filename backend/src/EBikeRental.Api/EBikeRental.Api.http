@@ -23,7 +23,7 @@ Content-Type: application/json
   "inventoryNo": "EB-0001",
   "battery": "48V 15Ah",
   "maxSpeedKmh": 45,
-  "weeklyPriceKop": 350000,
+  "dailyPriceKop": 50000,
   "depositKop": 500000
 }
 

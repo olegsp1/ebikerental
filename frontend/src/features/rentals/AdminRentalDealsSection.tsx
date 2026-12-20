@@ -26,7 +26,7 @@ export function AdminRentalDealsSection() {
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null)
   const [bikeId, setBikeId] = useState('')
   const [startDate, setStartDate] = useState(todayIsoDate)
-  const [weeks, setWeeks] = useState('1')
+  const [days, setDays] = useState('1')
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
   )
@@ -188,12 +188,12 @@ export function AdminRentalDealsSection() {
       return
     }
 
-    const parsedWeeks = Number.parseInt(weeks, 10)
+    const parsedDays = Number.parseInt(days, 10)
     createMutation.mutate({
       userId: selectedUser.id,
       bikeId,
       startDate: startDate || null,
-      weeks: Number.isFinite(parsedWeeks) ? parsedWeeks : 1,
+      days: Number.isFinite(parsedDays) ? parsedDays : 1,
     })
   }
 
@@ -262,7 +262,7 @@ export function AdminRentalDealsSection() {
               {bikes.map((bike) => (
                 <option key={bike.id} value={bike.id}>
                   {bike.name} · инв. № {bike.inventoryNo} ·{' '}
-                  {formatRubles(bike.weeklyPriceKop)} / нед.
+                  {formatRubles(bike.dailyPriceKop)} / день
                 </option>
               ))}
             </select>
@@ -278,14 +278,14 @@ export function AdminRentalDealsSection() {
           </label>
 
           <label>
-            Срок, недель
+            Срок, дней
             <input
               type="number"
               min="1"
-              max="52"
-              value={weeks}
+              max="365"
+              value={days}
               required
-              onChange={(event) => setWeeks(event.target.value)}
+              onChange={(event) => setDays(event.target.value)}
             />
           </label>
         </div>

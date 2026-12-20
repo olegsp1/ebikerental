@@ -36,7 +36,7 @@ interface BikeFormState {
   warrantyInfo: string
   serviceLife: string
   safetyRules: string
-  weeklyPriceRub: string
+  dailyPriceRub: string
   depositRub: string
   status: BikeStatus
 }
@@ -63,7 +63,7 @@ const emptyForm: BikeFormState = {
   warrantyInfo: '',
   serviceLife: '',
   safetyRules: '',
-  weeklyPriceRub: '3500',
+  dailyPriceRub: '1500',
   depositRub: '5000',
   status: 'available',
 }
@@ -101,7 +101,7 @@ function bikeToForm(bike: Bike): BikeFormState {
     warrantyInfo: bike.warrantyInfo ?? '',
     serviceLife: bike.serviceLife ?? '',
     safetyRules: bike.safetyRules ?? '',
-    weeklyPriceRub: (bike.weeklyPriceKop / 100).toString(),
+    dailyPriceRub: (bike.dailyPriceKop / 100).toString(),
     depositRub: (bike.depositKop / 100).toString(),
     status: bike.status,
   }
@@ -336,7 +336,7 @@ export function AdminBikesSection() {
       warrantyInfo: form.warrantyInfo || null,
       serviceLife: form.serviceLife || null,
       safetyRules: form.safetyRules || null,
-      weeklyPriceKop: Math.round(Number(form.weeklyPriceRub) * 100),
+      dailyPriceKop: Math.round(Number(form.dailyPriceRub) * 100),
       depositKop: Math.round(Number(form.depositRub || '0') * 100),
       status: form.status,
     }
@@ -580,12 +580,12 @@ export function AdminBikesSection() {
             <legend>Коммерческие условия</legend>
             <div className="form-grid">
               <Field
-                label="Цена в неделю, ₽"
+                label="Цена в день, ₽"
                 type="number"
                 step="0.01"
                 min="0.01"
-                value={form.weeklyPriceRub}
-                onChange={(value) => updateField('weeklyPriceRub', value)}
+                value={form.dailyPriceRub}
+                onChange={(value) => updateField('dailyPriceRub', value)}
                 required
               />
               <Field
@@ -715,7 +715,7 @@ export function AdminBikesSection() {
                 <div className="admin-bike-row__info">
                   <strong>{bike.name}</strong>
                   <span className="muted">
-                    Инв. № {bike.inventoryNo} · {formatRubles(bike.weeklyPriceKop)} / нед.
+                    Инв. № {bike.inventoryNo} · {formatRubles(bike.dailyPriceKop)} / день
                     {' · '}Залог {formatRubles(bike.depositKop)}
                   </span>
                   <span className="admin-bike-row__rental">

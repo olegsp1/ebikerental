@@ -56,19 +56,108 @@ public sealed class AuthServiceTests
 
         var session = await service.RegisterAsync(
             verified.RegistrationToken,
-            new CustomerProfile("  Иванов ", " Пётр ", null, new DateOnly(1990, 5, 12)));
+            new CustomerProfile(
+                "  Иванов ",
+                " Пётр ",
+                null,
+                new DateOnly(1990, 5, 12),
+                "  Ivanov@Example.COM ",
+                PrivacyPolicyAccepted: true,
+                PersonalDataConsentAccepted: true));
 
         Assert.Equal("customer-token", session.AccessToken);
         Assert.Equal("customer", session.Role);
         var user = Assert.Single(repository.Users);
         Assert.Equal("+79000000000", user.Phone);
+        Assert.Equal("ivanov@example.com", user.Email);
         Assert.Equal("Иванов", user.LastName);
         Assert.Equal("Пётр", user.FirstName);
         Assert.Equal(UserStatus.Active, user.Status);
+        Assert.Equal(2, repository.LegalDocuments.Count);
+        Assert.Contains(repository.LegalDocuments, d => d.DocType == LegalDocumentType.PrivacyPolicy);
+        Assert.Contains(repository.LegalDocuments, d => d.DocType == LegalDocumentType.PdConsent);
+        Assert.Equal(2, repository.Acceptances.Count);
+        Assert.All(repository.Acceptances, acceptance =>
+        {
+            Assert.Equal(user.Id, acceptance.UserId);
+            Assert.Contains(repository.LegalDocuments, d => d.Id == acceptance.DocumentId);
+        });
 
         var consumed = await Assert.ThrowsAsync<AuthException>(
             () => service.GetCallVerificationAsync(stored.Id));
         Assert.Equal(404, consumed.StatusCode);
+    }
+
+    [Fact]
+    public async Task PhoneAuth_Registration_RequiresAllConsents()
+    {
+        var repository = new FakeAuthRepository();
+        var service = new PhoneAuthService(
+            repository,
+            new FakeTokenIssuer(),
+            new FakeCallVerifier(),
+            new PhoneAuthOptions(),
+            TimeProvider.System);
+
+        var exception = await Assert.ThrowsAsync<AuthException>(() =>
+            service.RegisterAsync(
+                "reg:+79000000000",
+                new CustomerProfile(
+                    "Иванов",
+                    "Пётр",
+                    null,
+                    new DateOnly(1990, 5, 12),
+                    "ivanov@example.com",
+                    PrivacyPolicyAccepted: true,
+                    PersonalDataConsentAccepted: false)));
+
+        Assert.Equal("consent_required", exception.Code);
+        Assert.Equal(400, exception.StatusCode);
+        Assert.Empty(repository.Users);
+        Assert.Empty(repository.Acceptances);
+    }
+
+    [Fact]
+    public async Task PhoneAuth_Registration_RejectsInvalidAndDuplicateEmail()
+    {
+        var repository = new FakeAuthRepository();
+        repository.Users.Add(new User
+        {
+            Id = Guid.NewGuid(),
+            Phone = "+79001111111",
+            Email = "taken@example.com",
+            LastName = "Петров",
+            FirstName = "Иван",
+            BirthDate = new DateOnly(1985, 1, 1),
+            Status = UserStatus.Active
+        });
+        var service = new PhoneAuthService(
+            repository,
+            new FakeTokenIssuer(),
+            new FakeCallVerifier(),
+            new PhoneAuthOptions(),
+            TimeProvider.System);
+        var validProfile = new CustomerProfile(
+            "Иванов",
+            "Пётр",
+            null,
+            new DateOnly(1990, 5, 12),
+            "not-an-email",
+            PrivacyPolicyAccepted: true,
+            PersonalDataConsentAccepted: true);
+
+        var invalid = await Assert.ThrowsAsync<AuthException>(() =>
+            service.RegisterAsync("reg:+79000000000", validProfile));
+        Assert.Equal("invalid_email", invalid.Code);
+
+        var duplicate = await Assert.ThrowsAsync<AuthException>(() =>
+            service.RegisterAsync(
+                "reg:+79000000000",
+                validProfile with { Email = "TAKEN@example.com" }));
+        Assert.Equal("email_taken", duplicate.Code);
+        Assert.Equal(409, duplicate.StatusCode);
+        Assert.Single(repository.Users);
+        Assert.Empty(repository.Acceptances);
     }
 
     [Fact]
@@ -311,11 +400,18 @@ public sealed class AuthServiceTests
         public List<User> Users { get; } = [];
         public List<AdminAccount> Admins { get; } = [];
         public List<PhoneCallVerification> Calls { get; } = [];
+        public List<LegalDocument> LegalDocuments { get; } = [];
+        public List<UserAcceptance> Acceptances { get; } = [];
 
         public Task<User?> FindUserByPhoneAsync(
             string phone,
             CancellationToken cancellationToken = default)
             => Task.FromResult(Users.FirstOrDefault(x => x.Phone == phone));
+
+        public Task<User?> FindUserByEmailAsync(
+            string email,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Users.FirstOrDefault(x => x.Email == email));
 
         public Task<AdminAccount?> FindAdminByLoginAsync(
             string login,
@@ -361,6 +457,29 @@ public sealed class AuthServiceTests
         public Task AddAdminAsync(AdminAccount admin, CancellationToken cancellationToken = default)
         {
             Admins.Add(admin);
+            return Task.CompletedTask;
+        }
+
+        public Task<LegalDocument?> FindLegalDocumentAsync(
+            LegalDocumentType type,
+            string version,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(LegalDocuments.FirstOrDefault(
+                document => document.DocType == type && document.Version == version));
+
+        public Task AddLegalDocumentAsync(
+            LegalDocument document,
+            CancellationToken cancellationToken = default)
+        {
+            LegalDocuments.Add(document);
+            return Task.CompletedTask;
+        }
+
+        public Task AddAcceptanceAsync(
+            UserAcceptance acceptance,
+            CancellationToken cancellationToken = default)
+        {
+            Acceptances.Add(acceptance);
             return Task.CompletedTask;
         }
 

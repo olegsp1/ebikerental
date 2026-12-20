@@ -38,7 +38,7 @@ public sealed class BikeConfiguration : IEntityTypeConfiguration<Bike>
         builder.Property(x => x.ServiceLife).HasColumnName("service_life").HasMaxLength(100);
         builder.Property(x => x.SafetyRules).HasColumnName("safety_rules");
 
-        builder.Property(x => x.WeeklyPriceKop).HasColumnName("weekly_price_kop").IsRequired();
+        builder.Property(x => x.DailyPriceKop).HasColumnName("daily_price_kop").IsRequired();
         builder.Property(x => x.DepositKop).HasColumnName("deposit_kop").IsRequired();
         builder.Property(x => x.Status)
             .HasColumnName("status")

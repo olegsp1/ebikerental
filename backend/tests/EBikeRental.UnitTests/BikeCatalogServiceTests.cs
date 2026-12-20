@@ -17,14 +17,14 @@ public sealed class BikeCatalogServiceTests
         {
             Name = "  City e-bike  ",
             InventoryNo = " EB-0001 ",
-            WeeklyPriceKop = 350_000,
+            DailyPriceKop = 350_000,
             DepositKop = 500_000
         });
 
         Assert.Equal("City e-bike", bike.Name);
         Assert.Equal("EB-0001", bike.InventoryNo);
         Assert.Equal(BikeStatus.Available, bike.Status);
-        Assert.Equal(350_000, bike.WeeklyPriceKop);
+        Assert.Equal(350_000, bike.DailyPriceKop);
         Assert.Same(bike, repository.Added);
         Assert.True(repository.Saved);
     }
@@ -39,7 +39,7 @@ public sealed class BikeCatalogServiceTests
         {
             Name = "City e-bike",
             InventoryNo = "EB-0002",
-            WeeklyPriceKop = 350_000,
+            DailyPriceKop = 350_000,
             Description = "  Городской электровелосипед  ",
             CountryOfOrigin = " Китай ",
             WarrantyInfo = " 12 месяцев на раму ",
@@ -55,7 +55,7 @@ public sealed class BikeCatalogServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_RejectsNonPositiveWeeklyPrice()
+    public async Task CreateAsync_RejectsNonPositiveDailyPrice()
     {
         var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
 
@@ -63,7 +63,7 @@ public sealed class BikeCatalogServiceTests
         {
             Name = "City e-bike",
             InventoryNo = "EB-0001",
-            WeeklyPriceKop = 0
+            DailyPriceKop = 0
         }));
     }
 
@@ -75,7 +75,7 @@ public sealed class BikeCatalogServiceTests
             Id = Guid.NewGuid(),
             Name = "City e-bike",
             InventoryNo = "EB-0001",
-            WeeklyPriceKop = 350_000
+            DailyPriceKop = 350_000
         };
         var repository = new FakeBikeRepository { Existing = bike };
         var service = new BikeCatalogService(repository, new FakePhotoStorage());

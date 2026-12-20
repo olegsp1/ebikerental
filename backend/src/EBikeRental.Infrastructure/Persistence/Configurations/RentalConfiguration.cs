@@ -17,7 +17,7 @@ public sealed class RentalConfiguration : IEntityTypeConfiguration<Rental>
         builder.Property(x => x.UserId).HasColumnName("user_id");
         builder.Property(x => x.BikeId).HasColumnName("bike_id");
         builder.Property(x => x.ContractDocumentId).HasColumnName("contract_document_id");
-        builder.Property(x => x.WeeklyPriceKop).HasColumnName("weekly_price_kop").IsRequired();
+        builder.Property(x => x.DailyPriceKop).HasColumnName("daily_price_kop").IsRequired();
         builder.Property(x => x.DepositKop).HasColumnName("deposit_kop").IsRequired();
         builder.Property(x => x.StartedAt).HasColumnName("started_at").IsRequired();
         builder.Property(x => x.NextPaymentDue).HasColumnName("next_payment_due");

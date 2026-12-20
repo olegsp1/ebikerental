@@ -7,6 +7,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<Bike> Bikes => Set<Bike>();
     public DbSet<BikePhoto> BikePhotos => Set<BikePhoto>();
+    public DbSet<BikeRequest> BikeRequests => Set<BikeRequest>();
     public DbSet<User> Users => Set<User>();
     public DbSet<AdminAccount> AdminAccounts => Set<AdminAccount>();
     public DbSet<PhoneCallVerification> PhoneCallVerifications => Set<PhoneCallVerification>();

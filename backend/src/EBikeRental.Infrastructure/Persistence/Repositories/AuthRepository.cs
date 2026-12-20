@@ -1,5 +1,6 @@
 using EBikeRental.Application.Auth;
 using EBikeRental.Domain.Entities;
+using EBikeRental.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace EBikeRental.Infrastructure.Persistence.Repositories;
@@ -10,6 +11,13 @@ public sealed class AuthRepository(AppDbContext db) : IAuthRepository
         string phone,
         CancellationToken cancellationToken = default)
         => db.Users.FirstOrDefaultAsync(x => x.Phone == phone, cancellationToken);
+
+    public Task<User?> FindUserByEmailAsync(
+        string email,
+        CancellationToken cancellationToken = default)
+        => db.Users.FirstOrDefaultAsync(
+            x => x.Email != null && x.Email.ToLower() == email,
+            cancellationToken);
 
     public Task<AdminAccount?> FindAdminByLoginAsync(
         string login,
@@ -57,6 +65,24 @@ public sealed class AuthRepository(AppDbContext db) : IAuthRepository
         db.AdminAccounts.Add(admin);
         return Task.CompletedTask;
     }
+
+    public Task<LegalDocument?> FindLegalDocumentAsync(
+        LegalDocumentType type,
+        string version,
+        CancellationToken cancellationToken = default)
+        => db.LegalDocuments.FirstOrDefaultAsync(
+            document => document.DocType == type && document.Version == version,
+            cancellationToken);
+
+    public Task AddLegalDocumentAsync(
+        LegalDocument document,
+        CancellationToken cancellationToken = default)
+        => db.LegalDocuments.AddAsync(document, cancellationToken).AsTask();
+
+    public Task AddAcceptanceAsync(
+        UserAcceptance acceptance,
+        CancellationToken cancellationToken = default)
+        => db.UserAcceptances.AddAsync(acceptance, cancellationToken).AsTask();
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         => db.SaveChangesAsync(cancellationToken);

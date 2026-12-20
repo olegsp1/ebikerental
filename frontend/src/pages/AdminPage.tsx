@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../features/auth/authContext'
+import { AdminBikeRequestsSection } from '../features/bikeRequests/AdminBikeRequestsSection'
 import { AdminAdminsSection } from '../features/documents/AdminAdminsSection'
 import { AdminDocumentsSection } from '../features/documents/AdminDocumentsSection'
 import { AdminRentalDealsSection } from '../features/rentals/AdminRentalDealsSection'
@@ -14,7 +15,8 @@ export function AdminPage() {
           <p className="eyebrow">Администрирование</p>
           <h1>Аренда и документы</h1>
           <p className="muted">
-            Оформляйте сделки аренды, проверяйте договоры и отправляйте их на подпись.
+            Смотрите заявки клиентов, оформляйте сделки аренды, проверяйте договоры
+            и отправляйте их на подпись.
             {!isSuperAdmin &&
               ' Управление велосипедами и администраторами доступно главному администратору.'}
           </p>
@@ -23,6 +25,8 @@ export function AdminPage() {
           Велосипеды в системе
         </Link>
       </div>
+
+      <AdminBikeRequestsSection />
 
       <AdminRentalDealsSection />
 

@@ -32,4 +32,7 @@ public sealed record CustomerProfile(
     string LastName,
     string FirstName,
     string? MiddleName,
-    DateOnly BirthDate);
+    DateOnly BirthDate,
+    string? Email = null,
+    bool PrivacyPolicyAccepted = false,
+    bool PersonalDataConsentAccepted = false);

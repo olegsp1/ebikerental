@@ -6,7 +6,7 @@ public sealed record CreateRentalDealRequest(
     Guid UserId,
     Guid BikeId,
     DateOnly? StartDate,
-    int? Weeks);
+    int? Days);
 
 public sealed record RentalDealResponse(
     Guid Id,
@@ -19,7 +19,7 @@ public sealed record RentalDealResponse(
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
     int Days,
-    int WeeklyPriceKop,
+    int DailyPriceKop,
     int AmountKop,
     int DepositKop,
     DateTimeOffset CreatedAt,
@@ -43,7 +43,7 @@ public sealed record RentalDealResponse(
         view.PeriodStart,
         view.PeriodEnd,
         view.Days,
-        view.WeeklyPriceKop,
+        view.DailyPriceKop,
         view.AmountKop,
         view.DepositKop,
         view.CreatedAt,

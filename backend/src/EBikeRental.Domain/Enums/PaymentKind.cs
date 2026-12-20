@@ -2,7 +2,7 @@ namespace EBikeRental.Domain.Enums;
 
 public enum PaymentKind
 {
-    Weekly,
+    Daily,
     DepositHold,
     DepositRelease,
     Refund,

@@ -26,7 +26,7 @@ export interface RentalDeal {
   periodStart: string
   periodEnd: string
   days: number
-  weeklyPriceKop: number
+  dailyPriceKop: number
   amountKop: number
   depositKop: number
   createdAt: string
@@ -44,5 +44,5 @@ export interface CreateRentalDealPayload {
   userId: string
   bikeId: string
   startDate: string | null
-  weeks: number
+  days: number
 }

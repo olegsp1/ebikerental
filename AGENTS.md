@@ -30,6 +30,12 @@
   `Get-Content -Raw db/migrations/20261214_add_phone_call_verifications.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Apply the migration removing obsolete bike statuses `lost`/`retired` to an existing DB:
   `Get-Content -Raw db/migrations/20261218_remove_lost_retired_bike_statuses.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the daily-rental migration (renames price columns, converts stored weekly
+  prices to the equivalent daily rate, switches `payments.kind` to `daily`) to an
+  existing DB:
+  `Get-Content -Raw db/migrations/20261219_switch_to_daily_rental.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the bike-request migration (adds `bike_requests`) to an existing DB:
+  `Get-Content -Raw db/migrations/20261219_add_bike_requests.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -98,7 +104,11 @@
   startup from `Auth:BootstrapAdmin` (opt-in, never overwrites).
   Admin login is the standalone `/admin/login` frontend route, intentionally unlinked
   from navigation. Registration tokens have `token_use=phone_registration` and must
-  never be accepted as access tokens.
+  never be accepted as access tokens. Customer registration requires a valid unique
+  email and both mandatory consents (privacy policy and personal-data processing);
+  the API rejects missing consents and records `user_acceptances` for
+  `privacy_policy` and `pd_consent`. Consent PDFs are served from
+  `frontend/public/docs/`.
 - Phone ownership is verified by a call from the customer's own number through sms.ru
   callcheck: `IPhoneCallVerifier` in Application is the boundary, `SmsRuCallClient` in
   Infrastructure calls `callcheck/add` and `callcheck/status`, and `SmsRuOptions` holds
@@ -129,6 +139,15 @@
   separate from bike photos. Legal template/acceptance rows are auto-created on first use
   because `signable_documents.template_id` and
   `document_signatures.pep_agreement_acceptance_id` are `NOT NULL`.
+- Bike requests live in `Application/BikeRequests` (`BikeRequestService`,
+  `IBikeRequestRepository`) and `Api/Endpoints/BikeRequestEndpoints.cs`. A `customer`
+  submits one request per bike via `POST /api/account/bike-requests` from the bike
+  detail page (`/bikes/:id`); duplicate requests return `409`. Any admin reads all
+  requests with customer and bike details via `GET /api/admin/bike-requests` and can
+  delete a request via `DELETE /api/admin/bike-requests/{id}`, rendered in the admin
+  page by `src/features/bikeRequests/AdminBikeRequestsSection.tsx`.
+  Requests cascade-delete with their bike; there is no request status or processing
+  workflow yet.
 - Sensitive data: `user_sensitive.passport_enc` is encrypted by the application. Never add
   plaintext passport columns or log PII. User deletion is pseudonymization; preserve
   signed documents/signatures and honor `retention_until` plus contract + 3 years.
@@ -188,6 +207,10 @@
   (unsigned for more than a day) are rendered on `/admin/documents/hidden` by
   `src/pages/AdminHiddenDocumentsPage.tsx`. `AdminAdminsSection.tsx` (main admin only)
   lists admins and creates document-only managers.
+- The bike detail page (`/bikes/:id`) renders a «Подать заявку» button below the price.
+  A `customer` submits via `src/api/bikeRequests.ts`; unauthenticated visitors go to
+  `/login?returnTo=/bikes/:id`, and admins do not see the button. The admin page embeds
+  `AdminBikeRequestsSection.tsx` showing all requests.
 - Rental deals are rendered by `src/features/rentals/AdminRentalDealsSection.tsx`
   (available to every admin, including `manager`) and `AccountRentalsSection.tsx` in the
   customer account. Both use `src/api/rentals.ts` and `RentalDeal` from
@@ -199,17 +222,21 @@
   Docker first-init mount.
 - Most PKs are UUIDs from `gen_random_uuid()`; `signing_events` uses `bigserial`.
   Timestamps are `timestamptz`; payment periods/due dates are `date`.
-- `bikes.weekly_price_kop` is snapshotted into `rentals.weekly_price_kop`; existing
+- `bikes.daily_price_kop` is snapshotted into `rentals.daily_price_kop`; existing
   rentals must not follow later bike price changes.
 - `bike_photos` rows cascade-delete with their bike; `sort_order` controls gallery order
   (uploaded photos get the next value). The actual files are outside PostgreSQL and are
   not covered by DB backups.
+- `bike_requests` stores one row per `(user_id, bike_id)` with `created_at`; rows
+  cascade-delete with their bike, and a customer can submit only one request per bike.
 - One active rental per bike is enforced by `uq_active_rental_bike`.
 - `rentals.contract_document_id` is `NOT NULL`: create the `signable_documents` row first.
 - `payments.rental_id` and `payments.user_id` are `NOT NULL`; create the rental before the
   payment. `payments.payment_url` stores the acquiring link, `paid_at` the confirmation
-  time. `payments.kind` only allows `weekly`, `deposit_hold`, `deposit_release`, `refund`,
-  `penalty`; the first deal payment is `weekly` for `weekly_price_kop × weeks`.
+  time. `payments.kind` only allows `daily`, `deposit_hold`, `deposit_release`, `refund`,
+  `penalty`; the first deal payment is `daily` for `daily_price_kop × days`.
+  Rental duration is specified in days (1..365) and the contract rate token uses the
+  full daily price.
 - Bikes are reserved by setting `bikes.status='rented'`; cancel/failed payment returns
   them to `available` and sets `ended_at` on the rental.
 - `signable_documents.file_key`/`content_hash` become immutable after `draft`;
@@ -217,5 +244,5 @@
 - `admin_accounts.login` is stored lowercase and unique; `password_hash` is PBKDF2.
   `phone_call_verifications` stores the provider check id, the numbers issued for the
   call, expiry, confirmation and consumption times. It replaced `phone_login_codes`.
-- The schema intentionally omits geotracks, tariffs, service-request tables, and PII
-  access logs. Do not add them without an explicit request.
+- The schema intentionally omits geotracks, tariffs, and PII access logs. Do not add
+  them without an explicit request.
