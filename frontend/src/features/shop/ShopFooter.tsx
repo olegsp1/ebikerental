@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { BrandMark } from '../../components/BrandMark'
 import { toHref } from './shopLinks'
 import { useShopInfo } from './useShopInfo'
@@ -42,7 +41,9 @@ export function ShopFooter() {
         )}
 
         <p className="footer__links">
-          <Link to="/privacy">Политика обработки персональных данных</Link>
+          <a href="/docs/privacy_policy_final.pdf" target="_blank" rel="noreferrer">
+            Политика обработки персональных данных
+          </a>
         </p>
 
         <p className="footer__copy muted">

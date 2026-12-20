@@ -92,8 +92,8 @@
   admin bike form and rendered on `/bikes/:id`. Seller requisites, contacts, purchase
   terms and the privacy policy text come from `ShopOptions` (`Shop:*` configuration)
   through the public `GET /api/shop`; do not hardcode them in the UI. Requisites and the
-  link to `/privacy` are rendered by `src/features/shop/ShopFooter.tsx` in the site
-  footer; `src/pages/OfferPage.tsx` and `src/pages/PrivacyPage.tsx` render the legal
+  link to `/docs/privacy_policy_final.pdf` are rendered by `src/features/shop/ShopFooter.tsx`
+  in the site footer; `src/pages/OfferPage.tsx` and `src/pages/PrivacyPage.tsx` render the legal
   information using the shared `src/features/shop/SellerRequisites.tsx` block.
 - Authentication lives in `Application/Auth` (use cases and boundaries) and
   `Infrastructure/Auth` (JWT, PBKDF2).
