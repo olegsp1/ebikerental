@@ -50,6 +50,14 @@ export function AccountRentalsSection() {
               {formatDateOnly(deal.periodStart)} — {formatDateOnly(deal.periodEnd)} ·{' '}
               {deal.days} сут. · {formatRubles(deal.amountKop)}
             </span>
+            {deal.batteries.length > 0 && (
+              <span className="muted">
+                Аккумуляторы:{' '}
+                {deal.batteries
+                  .map((battery) => `${battery.brand} ${battery.model}`)
+                  .join(', ')}
+              </span>
+            )}
             <span className="muted">
               Сделка:{' '}
               <span className={statusBadgeClass(deal.status)}>

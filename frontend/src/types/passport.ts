@@ -4,6 +4,8 @@ export interface PassportData {
   issuedBy: string
   issueDate: string
   departmentCode: string
+  registrationAddress: string | null
+  actualAddress: string | null
 }
 
 export interface UserPassportProfile {
@@ -15,4 +17,12 @@ export interface UserPassportProfile {
   passport: PassportData | null
 }
 
-export type SavePassportDataPayload = PassportData
+export interface SavePassportDataPayload {
+  series: string
+  number: string
+  issuedBy: string
+  issueDate: string
+  departmentCode: string
+  registrationAddress: string
+  actualAddress: string
+}

@@ -6,12 +6,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Documents\contract-layout.json"
-                      LogicalName="EBikeRental.Infrastructure.contract-layout.json" />
-    <EmbeddedResource Include="Documents\Roboto-Regular.ttf"
-                      LogicalName="EBikeRental.Infrastructure.Roboto-Regular.ttf" />
-    <EmbeddedResource Include="..\..\..\Договор проката велосипеда — шаблон.pdf"
-                      LogicalName="EBikeRental.Infrastructure.contract-template.pdf" />
+    <EmbeddedResource Include="Documents\contract-template.html" LogicalName="EBikeRental.Infrastructure.contract-template.html" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,7 +16,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
-    <PackageReference Include="PDFsharp" Version="6.2.0" />
+    <PackageReference Include="PuppeteerSharp" Version="26.3.0" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.19.2" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />

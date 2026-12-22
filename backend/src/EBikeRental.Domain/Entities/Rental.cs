@@ -18,4 +18,5 @@ public sealed class Rental
     public User User { get; set; } = null!;
     public Bike Bike { get; set; } = null!;
     public SignableDocument ContractDocument { get; set; } = null!;
+    public ICollection<RentalBattery> Batteries { get; } = [];
 }

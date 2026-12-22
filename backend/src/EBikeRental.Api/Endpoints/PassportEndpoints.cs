@@ -55,7 +55,9 @@ public static class PassportEndpoints
                         request.Number,
                         request.IssuedBy,
                         issueDate,
-                        request.DepartmentCode),
+                        request.DepartmentCode,
+                        request.RegistrationAddress,
+                        request.ActualAddress),
                     cancellationToken);
 
                 return profile is null

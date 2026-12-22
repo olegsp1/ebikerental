@@ -5,6 +5,7 @@ import { documentsApi } from '../../api/documents'
 import { rentalsApi } from '../../api/rentals'
 import { formatRubles } from '../bikes/bikeDisplay'
 import { useAdminBikes } from '../bikes/useBikes'
+import { useActiveBatteries } from '../batteries/useBatteries'
 import { RentalPaymentPanel } from './RentalPaymentPanel'
 import {
   adminContractStatusKey,
@@ -27,6 +28,7 @@ export function AdminRentalDealsSection() {
   const [bikeId, setBikeId] = useState('')
   const [startDate, setStartDate] = useState(todayIsoDate)
   const [days, setDays] = useState('1')
+  const [batteryIds, setBatteryIds] = useState<string[]>([])
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
   )
@@ -38,6 +40,7 @@ export function AdminRentalDealsSection() {
   })
 
   const bikesQuery = useAdminBikes(true)
+  const batteriesQuery = useActiveBatteries(true)
 
   const dealsQuery = useQuery({
     queryKey: ['admin-rental-deals'],
@@ -53,6 +56,23 @@ export function AdminRentalDealsSection() {
   const bikes = (bikesQuery.data ?? []).filter(
     (bike) => bike.status === 'available' || bike.id === bikeId,
   )
+  const activeBatteries = batteriesQuery.data ?? []
+  const selectedBike = bikes.find((bike) => bike.id === bikeId)
+  const selectedBatteries = activeBatteries.filter((battery) =>
+    batteryIds.includes(battery.id),
+  )
+  const parsedDays = Number.parseInt(days, 10)
+  const daysCount = Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : 0
+  const dailyTotalKop =
+    (selectedBike?.dailyPriceKop ?? 0) +
+    selectedBatteries.reduce((sum, battery) => sum + battery.dailyPriceKop, 0)
+  const totalPreviewKop = dailyTotalKop * daysCount
+
+  function toggleBattery(id: string, checked: boolean) {
+    setBatteryIds((current) =>
+      checked ? [...current, id] : current.filter((item) => item !== id),
+    )
+  }
 
   function invalidateDeals() {
     void queryClient.invalidateQueries({ queryKey: ['admin-rental-deals'] })
@@ -68,6 +88,7 @@ export function AdminRentalDealsSection() {
     onSuccess: (deal) => {
       setLastDeal(deal)
       setBikeId('')
+      setBatteryIds([])
       setNotice({
         tone: 'success',
         text: 'Сделка создана. QR-код и ссылка на оплату готовы.',
@@ -188,12 +209,13 @@ export function AdminRentalDealsSection() {
       return
     }
 
-    const parsedDays = Number.parseInt(days, 10)
+    const createDays = Number.parseInt(days, 10)
     createMutation.mutate({
       userId: selectedUser.id,
       bikeId,
       startDate: startDate || null,
-      days: Number.isFinite(parsedDays) ? parsedDays : 1,
+      days: Number.isFinite(createDays) ? createDays : 1,
+      batteryIds,
     })
   }
 
@@ -288,7 +310,63 @@ export function AdminRentalDealsSection() {
               onChange={(event) => setDays(event.target.value)}
             />
           </label>
+
+          <fieldset className="battery-picker field-wide">
+            <legend>Аккумуляторы</legend>
+            <p className="muted">
+              Выберите выдаваемые аккумуляторы: их посуточная стоимость добавляется к
+              стоимости аренды и печатается в акте приёма-передачи.
+            </p>
+
+            {batteriesQuery.isLoading && <p className="muted">Загрузка…</p>}
+            {batteriesQuery.isError && (
+              <p className="error">
+                Не удалось загрузить аккумуляторы:{' '}
+                {batteriesQuery.error instanceof Error
+                  ? batteriesQuery.error.message
+                  : 'неизвестная ошибка'}
+              </p>
+            )}
+            {!batteriesQuery.isLoading &&
+              !batteriesQuery.isError &&
+              activeBatteries.length === 0 && (
+                <p className="muted">
+                  Нет доступных аккумуляторов. Добавьте их в разделе «Велосипеды в
+                  системе».
+                </p>
+              )}
+
+            <div className="battery-options">
+              {activeBatteries.map((battery) => (
+                <label key={battery.id} className="battery-option">
+                  <input
+                    type="checkbox"
+                    checked={batteryIds.includes(battery.id)}
+                    onChange={(event) =>
+                      toggleBattery(battery.id, event.target.checked)
+                    }
+                  />
+                  <span>
+                    <strong>
+                      {battery.brand} {battery.name}
+                    </strong>{' '}
+                    · {battery.compatibleModels} ·{' '}
+                    {formatRubles(battery.dailyPriceKop)} / день
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </div>
+
+        {selectedBike && daysCount > 0 && (
+          <p className="rental-total">
+            Итого: <strong>{formatRubles(totalPreviewKop)}</strong> ·{' '}
+            {formatRubles(dailyTotalKop)} / день × {daysCount} сут.
+            {selectedBatteries.length > 0 &&
+              ` · аккумуляторов: ${selectedBatteries.length}`}
+          </p>
+        )}
 
         {bikesQuery.isLoading && <p className="muted">Загрузка велосипедов…</p>}
         {usersQuery.isError && (
@@ -371,6 +449,15 @@ export function AdminRentalDealsSection() {
                   {formatDateOnly(deal.periodStart)} — {formatDateOnly(deal.periodEnd)} ·{' '}
                   {formatRubles(deal.amountKop)}
                 </span>
+                {deal.batteries.length > 0 && (
+                  <span className="muted">
+                    Аккумуляторы:{' '}
+                    {deal.batteries
+                      .map((battery) => `${battery.brand} ${battery.model}`)
+                      .join(', ')}{' '}
+                    · {formatRubles(deal.batteriesDailyPriceKop)} / день
+                  </span>
+                )}
                 <span className="muted">
                   Оплата:{' '}
                   <span className={statusBadgeClass(deal.paymentStatus)}>

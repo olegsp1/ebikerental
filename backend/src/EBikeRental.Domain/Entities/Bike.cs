@@ -22,6 +22,18 @@ public sealed class Bike
     public short? MaxLoadKg { get; set; }
     public string? IngressProtection { get; set; }
     public string? StandType { get; set; }
+    public string? Charger { get; set; }
+    public int ChargerValueKop { get; set; }
+
+    /// <summary>
+    /// Estimated value printed in the handover act.
+    /// </summary>
+    public int ValueKop { get; set; }
+
+    /// <summary>
+    /// Penalty printed in the subscription page when the bike is lost.
+    /// </summary>
+    public int LossPenaltyKop { get; set; }
 
     // Public product-card data required by the acquiring bank in a terminal application.
     public string? Description { get; set; }

@@ -121,6 +121,7 @@ export function BikeDetailPage() {
   addSpec('Макс. нагрузка', bike.maxLoadKg, ' кг')
   addSpec('Защита от влаги и пыли', bike.ingressProtection)
   addSpec('Тип подножки', bike.standType)
+  addSpec('Зарядное устройство', bike.charger)
   addSpec('Страна-производитель', bike.countryOfOrigin)
   addSpec('Гарантия', bike.warrantyInfo)
   addSpec('Срок службы', bike.serviceLife)

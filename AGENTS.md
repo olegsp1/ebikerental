@@ -39,6 +39,16 @@
 - Apply the bike price-without-discount migration (adds nullable
   `daily_price_without_discount_kop`) to an existing DB:
   `Get-Content -Raw db/migrations/20261220_add_bike_price_without_discount.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the battery inventory migration (adds `batteries` and `rental_batteries`) to an
+  existing DB:
+  `Get-Content -Raw db/migrations/20261221_add_batteries.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the bike charger migration (adds `charger` and `charger_value_kop`) to an
+  existing DB:
+  `Get-Content -Raw db/migrations/20261221_add_bike_charger.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the bike value/loss penalty migration (adds `bikes.value_kop`,
+  `bikes.loss_penalty_kop`, `batteries.loss_penalty_kop` and
+  `rental_batteries.loss_penalty_kop`) to an existing DB:
+  `Get-Content -Raw db/migrations/20261221_add_bike_value_and_loss_penalties.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -52,7 +62,8 @@
   secrets, then
   `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`.
   `backend/Dockerfile` builds from the repository root because the rental contract
-  template PDF is embedded at build time; `frontend/Dockerfile` + `frontend/Caddyfile`
+  HTML template is embedded at build time; the production image also installs Chromium
+  and fonts so the API can convert the filled template to PDF. `frontend/Dockerfile` + `frontend/Caddyfile`
   serve the SPA and proxy `/api` and `/health` to the API. The compose project is
   `ebikerental-prod`, so its networks/volumes never collide with the dev stack. Only the
   web ports (80/443) are published; PostgreSQL and the API stay on the internal network,
@@ -178,13 +189,31 @@
   (base URL from `TBank:EmulatorPaymentUrlBase`), which confirms via
   `POST /api/dev/payments/{orderId}/pay`. The dev-only `POST .../{id}/confirm` does the
   same from the admin UI. Payment status is polled, not webhook-driven.
-- Contract rendering: `ContractDocumentGenerator` overlays values onto
-  `Documents/Договор проката велосипеда — шаблон.pdf` using PDFsharp (pinned 6.2.0; 6.5.0
-  throws a license exception) and the `contract-layout.json` slot map. Tokens may close
-  with `}}` or a single `}`. Passport series/number come from decrypted
+- Contract rendering: `ContractDocumentGenerator` fills the embedded
+  `Documents/contract-template.html` with `ContractTokenValues` and converts the result
+  to PDF with headless Chromium through PuppeteerSharp. The browser is auto-detected
+  (Chrome/Edge on Windows, `/usr/bin/chromium` in the production image);
+  `CONTRACT_BROWSER_PATH` or `PUPPETEER_EXECUTABLE_PATH` overrides it. The template is
+  the three-page handover act (act + consent + subscription); `МАРКА` is `bike.name`,
+  `МОДЕЛЬ` is `bike.inventory_no`, `НОМЕР_РАМЫ` is `bike.serial_no`. Battery tokens
+  come from the rental's `rental_batteries` snapshot; `АККУМУЛЯТОРЫ_И_ИХ_СТОИМОСТЬ`
+  lists `compatible_models – value, ...`. Passport data comes from decrypted
   `user_sensitive.passport_enc` when saved; otherwise placeholders are filled with
-  dashes. Settlement requisites come from `Rentals:SettlementRequisites`.
-  Keep money in kopecks until the display layer.
+  dashes. Charger name/value come from `bikes.charger` / `bikes.charger_value_kop`.
+  Page 1 valuation lines use `bikes.value_kop` (`{{ВЕЛОСИПЕД_СТОИМОСТЬ}}`) and
+  `bikes.charger_value_kop` (`{{ЗАРЯДКА_СТОИМОСТЬ}}`). Page 3 uses
+  `bikes.loss_penalty_kop` for `МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_ВЕЛО` and the sum of
+  `rental_batteries.loss_penalty_kop` over selected batteries for
+  `МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_АКБ`; only `Rentals:MaterialLiabilityYearKop` stays
+  global. Keep money in kopecks until the display layer.
+- Batteries live in `Application/Batteries` (`BatteryService`, `IBatteryRepository`)
+  and `Api/Endpoints/BatteryEndpoints.cs`: any admin reads `GET /api/admin/batteries`,
+  while POST/PUT/DELETE require `super_admin`; a battery with rental history cannot be
+  deleted (409). `CreateRentalDealCommand.BatteryIds` selects active batteries; the
+  total is `(bike.daily_price_kop + Σ battery.daily_price_kop) × days`, and the
+  selected batteries are snapshotted into `rental_batteries`. Admin UI is
+  `src/features/batteries/AdminBatteriesSection.tsx` on `/admin/bikes`; rental creation
+  selects batteries in `AdminRentalDealsSection.tsx`.
 
 ## Frontend conventions
 
@@ -242,6 +271,15 @@
   not covered by DB backups.
 - `bike_requests` stores one row per `(user_id, bike_id)` with `created_at`; rows
   cascade-delete with their bike, and a customer can submit only one request per bike.
+- `batteries` stores `brand`, `name`, `compatible_models` (free text),
+  `daily_price_kop` (daily rental surcharge), `value_kop` (replacement value in the
+  act), `loss_penalty_kop` (penalty if the battery is lost) and `is_active`.
+  `rental_batteries` snapshots brand/model/compatible models, daily price, value and
+  loss penalty per `(rental_id, battery_id)`; rows cascade-delete with the rental, and
+  the battery FK is `RESTRICT` so a battery with rental history cannot be deleted.
+- `bikes.value_kop` is the estimated bike value printed on page 1 of the act;
+  `bikes.loss_penalty_kop` is the bike-loss penalty printed on page 3. Both default to
+  0 and must be non-negative; zero renders as `—`.
 - One active rental per bike is enforced by `uq_active_rental_bike`.
 - `rentals.contract_document_id` is `NOT NULL`: create the `signable_documents` row first.
 - `payments.rental_id` and `payments.user_id` are `NOT NULL`; create the rental before the

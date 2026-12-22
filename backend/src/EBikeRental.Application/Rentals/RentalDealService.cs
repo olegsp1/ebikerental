@@ -64,6 +64,7 @@ public interface IRentalDealService
 
 public sealed class RentalDealService(
     IRentalRepository rentals,
+    IBatteryRepository batteryRepository,
     IDocumentSigningService documents,
     IPassportDataService passports,
     IContractDocumentGenerator contractGenerator,
@@ -117,20 +118,58 @@ public sealed class RentalDealService(
             : command.StartDate.Value;
         var days = command.Days;
         var periodEnd = periodStart.AddDays(days - 1);
-        var amountKop = checked(bike.DailyPriceKop * days);
+
+        var batteryIds = (command.BatteryIds ?? [])
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        IReadOnlyList<Battery> batteries = batteryIds.Count == 0
+            ? []
+            : await batteryRepository.GetByIdsAsync(batteryIds, cancellationToken);
+
+        if (batteries.Count != batteryIds.Count)
+        {
+            throw new RentalDealException(
+                "battery_not_found",
+                "Один из выбранных аккумуляторов не найден.",
+                400);
+        }
+
+        if (batteries.Any(battery => !battery.IsActive))
+        {
+            throw new RentalDealException(
+                "battery_inactive",
+                "Один из выбранных аккумуляторов недоступен для аренды.",
+                409);
+        }
+
+        batteries = batteries
+            .OrderBy(battery => battery.Brand, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var batteriesDailyPriceKop = batteries.Sum(battery => battery.DailyPriceKop);
+        var dailyTotalKop = checked(bike.DailyPriceKop + batteriesDailyPriceKop);
+        var amountKop = checked(dailyTotalKop * days);
 
         var now = clock.GetUtcNow();
         var rentalId = Guid.NewGuid();
         var contractNumber = BuildContractNumber(rentalId, now);
 
-        var contractContent = contractGenerator.Render(new ContractDocumentData(
+        var contractContent = await contractGenerator.RenderAsync(new ContractDocumentData(
+            contractNumber,
             contractNumber,
             periodStart,
             BuildFullName(user),
             user.Phone,
             user.Email,
+            user.BirthDate,
             passport?.Series,
             passport?.Number,
+            passport?.IssuedBy,
+            passport?.IssueDate,
+            passport?.RegistrationAddress,
+            passport?.ActualAddress ?? passport?.RegistrationAddress,
             periodStart,
             periodEnd,
             days,
@@ -140,6 +179,19 @@ public sealed class RentalDealService(
             bike.DailyPriceKop,
             amountKop,
             bike.DepositKop,
+            bike.ValueKop,
+            bike.LossPenaltyKop,
+            bike.Charger,
+            bike.ChargerValueKop,
+            batteries
+                .Select(battery => new ContractBatteryData(
+                    battery.Brand,
+                    battery.Name,
+                    battery.CompatibleModels,
+                    battery.DailyPriceKop,
+                    battery.ValueKop,
+                    battery.LossPenaltyKop))
+                .ToList(),
             new ContractRequisites(
                 options.LessorName,
                 options.LessorInn,
@@ -154,7 +206,9 @@ public sealed class RentalDealService(
                 options.PrivacyPolicyUrl,
                 options.StorageTerm,
                 options.SignatureKind,
-                options.RefundPeriod)));
+                options.RefundPeriod,
+                options.MaterialLiabilityYearKop)),
+            cancellationToken);
 
         var document = await documents.CreateDraftAsync(
             new CreateDraftSignableDocumentCommand(
@@ -181,6 +235,21 @@ public sealed class RentalDealService(
             NextPaymentDue = periodEnd.AddDays(1),
             Status = RentalStatus.Active
         };
+
+        foreach (var battery in batteries)
+        {
+            rental.Batteries.Add(new RentalBattery
+            {
+                RentalId = rental.Id,
+                BatteryId = battery.Id,
+                Brand = battery.Brand,
+                Name = battery.Name,
+                CompatibleModels = battery.CompatibleModels,
+                DailyPriceKop = battery.DailyPriceKop,
+                ValueKop = battery.ValueKop,
+                LossPenaltyKop = battery.LossPenaltyKop
+            });
+        }
 
         var payment = new Payment
         {
@@ -564,7 +633,20 @@ public sealed class RentalDealService(
                 : qrCodes.CreatePngDataUrl(paymentUrl),
             document.Id,
             document.Status.ToString().ToLowerInvariant(),
-            document.Status == DocumentStatus.Signed);
+            document.Status == DocumentStatus.Signed,
+            rental.Batteries
+                .OrderBy(battery => battery.Brand, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(battery => new RentalBatteryView(
+                    battery.BatteryId,
+                    battery.Brand,
+                    battery.Name,
+                    battery.CompatibleModels,
+                    battery.DailyPriceKop,
+                    battery.ValueKop,
+                    battery.LossPenaltyKop))
+                .ToList(),
+            rental.Batteries.Sum(battery => battery.DailyPriceKop));
     }
 
     private static string BuildContractNumber(Guid rentalId, DateTimeOffset now)

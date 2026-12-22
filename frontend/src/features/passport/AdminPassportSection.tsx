@@ -14,6 +14,8 @@ const emptyForm: SavePassportDataPayload = {
   issuedBy: '',
   issueDate: '',
   departmentCode: '',
+  registrationAddress: '',
+  actualAddress: '',
 }
 
 const today = new Date().toISOString().slice(0, 10)
@@ -137,6 +139,8 @@ function PassportForm({ userId, initialPassport }: PassportFormProps) {
           issuedBy: initialPassport.issuedBy,
           issueDate: initialPassport.issueDate,
           departmentCode: initialPassport.departmentCode,
+          registrationAddress: initialPassport.registrationAddress ?? '',
+          actualAddress: initialPassport.actualAddress ?? '',
         }
       : emptyForm,
   )
@@ -235,6 +239,30 @@ function PassportForm({ userId, initialPassport }: PassportFormProps) {
             maxLength={255}
             placeholder="Например, ОВД района Тверское г. Москвы"
             onChange={(event) => updateField('issuedBy', event.target.value)}
+          />
+        </label>
+
+        <label className="field-wide">
+          Адрес регистрации
+          <input
+            value={form.registrationAddress}
+            autoComplete="off"
+            maxLength={255}
+            placeholder="г. Чебоксары, ул. Ленина, д. 1, кв. 2"
+            onChange={(event) =>
+              updateField('registrationAddress', event.target.value)
+            }
+          />
+        </label>
+
+        <label className="field-wide">
+          Фактическое место проживания
+          <input
+            value={form.actualAddress}
+            autoComplete="off"
+            maxLength={255}
+            placeholder="Оставьте пустым, если совпадает с адресом регистрации"
+            onChange={(event) => updateField('actualAddress', event.target.value)}
           />
         </label>
       </div>

@@ -17,6 +17,14 @@ export function RentalPaymentPanel({ deal }: RentalPaymentPanelProps) {
         <p className="muted">
           {deal.bikeName} · инв. № {deal.bikeInventoryNo}
         </p>
+        {deal.batteries.length > 0 && (
+          <p className="muted">
+            Аккумуляторы:{' '}
+            {deal.batteries
+              .map((battery) => `${battery.brand} ${battery.model}`)
+              .join(', ')}
+          </p>
+        )}
         <p className="muted">
           Период: {formatDateOnly(deal.periodStart)} — {formatDateOnly(deal.periodEnd)}
         </p>

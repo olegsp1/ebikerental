@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Акт приёмки-передачи имущества</title>
+<style>
+  @page {
+    size: 612pt 792pt;
+    margin: 0;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+  }
+
+  body {
+    color: #000;
+    font-family: Arial, "Liberation Sans", "DejaVu Sans", sans-serif;
+    font-size: 10pt;
+    line-height: 1.28;
+  }
+
+  .page {
+    position: relative;
+    width: 612pt;
+    height: 792pt;
+    padding: 34pt 40pt 28pt;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    background: #fff;
+  }
+
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .doc-title {
+    font-size: 11pt;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .city-date,
+  .city-date-loose {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11pt;
+  }
+
+  .city-date {
+    margin: 12pt 0 10pt;
+  }
+
+  .city-date-loose {
+    margin: 18pt 0 20pt;
+    padding-right: 72pt;
+  }
+
+  .intro {
+    margin: 0 0 8pt;
+    font-size: 10.5pt;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  h3.section-title {
+    margin: 2pt 0 1pt;
+    font-size: 11pt;
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 10pt;
+  }
+
+  td,
+  th {
+    border: 0.75pt solid #000;
+    padding: 1.6pt 5pt;
+    vertical-align: middle;
+    text-align: left;
+    font-weight: 400;
+    line-height: 1.22;
+    overflow-wrap: anywhere;
+  }
+
+  table.info-table td:first-child {
+    width: 44%;
+  }
+
+  tr.blue th,
+  tr.blue td {
+    background: #9dc3e6;
+    font-weight: 700;
+    font-size: 10.5pt;
+    padding-top: 1.8pt;
+    padding-bottom: 1.8pt;
+  }
+
+  .left {
+    text-align: left;
+  }
+
+  .center {
+    text-align: center;
+  }
+
+  .valuation {
+    margin: 2pt 0 4pt 14pt;
+    font-size: 10pt;
+    line-height: 1.28;
+  }
+
+  .val-row {
+    display: flex;
+    gap: 10pt;
+    margin-top: 1.5pt;
+    padding-left: 10pt;
+  }
+
+  .val-row .dash {
+    flex: 0 0 10pt;
+  }
+
+  .val-sub {
+    padding-left: 50pt;
+  }
+
+  .val-charger {
+    padding-left: 46pt;
+    margin-top: 1.5pt;
+  }
+
+  .confirm-title {
+    margin: 3pt 0 2pt 14pt;
+    font-size: 10pt;
+    line-height: 1.25;
+  }
+
+  ul.confirm-list {
+    margin: 0;
+    padding-left: 46pt;
+    font-size: 9.5pt;
+    line-height: 1.27;
+  }
+
+  ul.confirm-list li {
+    margin: 0 0 1.5pt;
+    padding-left: 3pt;
+  }
+
+  table.signature-table {
+    margin-top: 5pt;
+    font-size: 10.5pt;
+  }
+
+  table.signature-table td {
+    width: 50%;
+    padding: 2pt 6pt 3pt;
+    vertical-align: top;
+    border: 0.75pt solid #000;
+  }
+
+  table.signature-table div {
+    line-height: 1.3;
+  }
+
+  /* Page 2: consent for bank debits */
+  .page-2 {
+    font-size: 10.5pt;
+    line-height: 1.32;
+  }
+
+  .page-2 h1 {
+    margin: 0;
+    font-size: 14pt;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .page-2 .subtitle {
+    margin: 8pt 0 10pt;
+    font-size: 11pt;
+    line-height: 1.35;
+    text-align: center;
+  }
+
+  .page-2 p {
+    margin: 0 0 9pt;
+  }
+
+  .page-2 ol {
+    margin: 0 0 9pt;
+    padding-left: 22pt;
+  }
+
+  .page-2 ol li {
+    padding-left: 12pt;
+    margin-bottom: 8pt;
+  }
+
+  .page-2 ul {
+    margin: 0 0 9pt;
+    padding-left: 18pt;
+  }
+
+  .page-2 ul li {
+    padding-left: 7pt;
+    margin-bottom: 8pt;
+  }
+
+  .page-2 a {
+    color: #0000ee;
+    text-decoration: underline;
+  }
+
+  .page-2 .signature {
+    margin-top: 18pt;
+  }
+
+  .page-2 .signature div {
+    line-height: 1.35;
+  }
+
+  /* Page 3: subscription / liability notice */
+  .page-3 {
+    font-size: 11pt;
+    line-height: 1.55;
+  }
+
+  .page-3 h1 {
+    margin: 0;
+    font-size: 14pt;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .page-3 .subtitle {
+    margin: 3pt 0 0;
+    font-size: 12pt;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .page-3 p {
+    margin: 0 0 12pt;
+  }
+
+  .page-3 .liability {
+    margin-top: 12pt;
+  }
+
+  .page-3 .liability p {
+    margin: 0;
+  }
+
+  .page-3 .penalty {
+    margin-top: 2pt;
+  }
+
+  .page-3 .penalty em {
+    font-style: italic;
+  }
+
+  .page-3 .more-title {
+    margin: 16pt 0 12pt;
+    font-weight: 700;
+  }
+
+  .page-3 .consequences {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .page-3 .consequences li {
+    margin: 0 0 2pt;
+  }
+
+  .page-3 .signature {
+    margin: 10pt 0 0 44pt;
+    line-height: 1.35;
+    font-size: 11pt;
+  }
+
+  .underline {
+    text-decoration: underline;
+  }
+</style>
+</head>
+<body>
+
+<!-- Page 1: handover act -->
+<section class="page page-1">
+  <div class="doc-title">
+    <div>Акт приемки передачи имущества № {{НОМЕР_ДОГОВОРА}}</div>
+    <div>сделка № {{НОМЕР_СДЕЛКИ}} от {{ДАТА_ДОГОВОРА}}</div>
+  </div>
+
+  <div class="city-date">
+    <span>г. Чебоксары</span>
+    <span>{{ДАТА_ДОГОВОРА}}</span>
+  </div>
+
+  <p class="intro">
+    ИП «Лунгу Эрнест Аркадьевич» ИНН 211902935729, далее – Арендодатель передал, а
+    {{АРЕНДАТОР_ФИО}}, далее – Арендатор принял указанное в акте имущество.
+  </p>
+
+  <h3 class="section-title">Данные клиента</h3>
+  <table class="info-table">
+    <tbody>
+      <tr>
+        <td>ФИО</td>
+        <td>{{АРЕНДАТОР_ФИО}}</td>
+      </tr>
+      <tr>
+        <td>Дата рождения, телефон</td>
+        <td>{{АРЕНДАТОР_ДАТА_РОЖДЕНИЯ}}, {{АРЕНДАТОР_ТЕЛЕФОН}}</td>
+      </tr>
+      <tr>
+        <td>Удостоверение личности</td>
+        <td>
+          {{ПАСПОРТ_СЕРИЯ}} {{ПАСПОРТ_НОМЕР}}, РФ, выдан {{ПАСПОРТ_ВЫДАН_КЕМ}}<br>
+          {{ПАСПОРТ_ДАТА_ВЫДАЧИ}}
+        </td>
+      </tr>
+      <tr>
+        <td>Адрес регистрации</td>
+        <td>{{ПАСПОРТ_РЕГИСТРАЦИЯ}}</td>
+      </tr>
+      <tr>
+        <td>Адрес электронной почты</td>
+        <td>{{АРЕНДАТОР_EMAIL}}</td>
+      </tr>
+      <tr>
+        <td>Фактическое место проживания</td>
+        <td>{{АРЕНДАТОР_ФАКТИЧЕСКОЕ_МЕСТО_ПРОЖИВАНИЯ}}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3 class="section-title">Передаваемое имущество</h3>
+  <table class="info-table">
+    <tbody>
+      <tr>
+        <td>Марка и модель</td>
+        <td>{{МАРКА}} {{МОДЕЛЬ}}</td>
+      </tr>
+      <tr>
+        <td>Номер рамы</td>
+        <td>{{НОМЕР_РАМЫ}}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3 class="section-title">В том числе</h3>
+  <table class="items-table">
+    <colgroup>
+      <col style="width: 68%">
+      <col style="width: 32%">
+    </colgroup>
+    <tbody>
+      <tr class="blue">
+        <th>Комплектация</th>
+        <th>Количество, шт</th>
+      </tr>
+      <tr>
+        <td>Велосипед {{МАРКА}} {{МОДЕЛЬ}}</td>
+        <td class="center">1</td>
+      </tr>
+      <tr>
+        <td>Аккумулятор для электровелосипеда {{АКБ_МАРКА}} {{АКБ_МОДЕЛИ}}</td>
+        <td class="center">{{КОЛИЧЕСТВО_АККУМУЛЯТОРОВ}}</td>
+      </tr>
+      <tr>
+        <td>Зарядное устройство для электровелосипеда {{ЗАРЯДКА}}</td>
+        <td class="center">1</td>
+      </tr>
+      <tr class="blue">
+        <th colspan="2" class="left">Описание состояния</th>
+      </tr>
+      <tr>
+        <td colspan="2" class="center">Претензий не имею</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="valuation">
+    <div>Оценочная стоимость имущества:</div>
+    <div class="val-row">
+      <span class="dash">–</span>
+      <span>Велосипед {{МАРКА}} {{МОДЕЛЬ}} – {{ВЕЛОСИПЕД_СТОИМОСТЬ}} ₽;</span>
+    </div>
+    <div class="val-row">
+      <span class="dash">–</span>
+      <span>Аккумулятор для электровелосипеда:<br><span class="val-sub">{{АККУМУЛЯТОРЫ_И_ИХ_СТОИМОСТЬ}};</span></span>
+    </div>
+    <div class="val-charger">Зарядное устройство — {{ЗАРЯДКА_СТОИМОСТЬ}} ₽.</div>
+  </div>
+
+  <div class="confirm-title"><strong>Подписывая Акт, Клиент подтверждает, что:</strong></div>
+  <ul class="confirm-list">
+    <li>1. Принимает имущество с целью осуществления приносящей доход деятельности (оказывает курьерские услуги).</li>
+    <li>2. Ознакомлен и согласен с Договором на использование сервиса аренды, размещенного на сайте naobgon.ru и принимает его условия в полном объеме.</li>
+    <li>3. Осмотрел и проверил работоспособность передаваемого имущества, сверил наименование и серийные номера устройств, ознакомился с инструкциями по эксплуатации.</li>
+    <li>4. Не имеет претензий к состоянию передаваемого имущества, имущество передано в исправном состоянии.</li>
+    <li>5. Уведомлен о том, что в случае утраты (невозврата) вышеуказанного переданного имущества обязуется возместить его стоимость в размере, указанном в настоящем акте (выкупную стоимость).</li>
+    <li>6. Уведомлен, что в случае увольнения и/или перехода на самооплату, обязуется оплачивать арендную плату в соответствии с тарифами Арендодателя.</li>
+    <li>7. По истечении срока действия договора, Арендатор обязан вернуть имущество не позднее 24 часов, тем самым завершить подписку (аренду) либо договор будет продлен на неопределённый срок на условиях Договора.</li>
+  </ul>
+
+  <table class="signature-table">
+    <tbody>
+      <tr>
+        <td>
+          <div>Передал имущество</div>
+          <div>Представитель Арендодателя</div>
+          <div>{{АРЕНДОДАТЕЛЬ_ПРЕДСТАВИТЕЛЬ}} ________</div>
+        </td>
+        <td>
+          <div>Принял имущество – Арендатор</div>
+          <div>{{АРЕНДАТОР_ФИО}} ________________</div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- Page 2: consent to bank debits -->
+<section class="page page-2">
+  <h1>СОГЛАСИЕ</h1>
+  <div class="subtitle">
+    на безакцептное списание денежных средств<br>
+    и автоплатеж с банковской карты
+  </div>
+
+  <p>
+    Я, {{АРЕНДАТОР_ФИО}}, паспорт: {{ПАСПОРТ_СЕРИЯ}} {{ПАСПОРТ_НОМЕР}}, РФ, выдан
+    {{ПАСПОРТ_ВЫДАН_КЕМ}} {{ПАСПОРТ_ДАТА_ВЫДАЧИ}}, проживающий(ая) по адресу:
+    {{АРЕНДАТОР_ФАКТИЧЕСКОЕ_МЕСТО_ПРОЖИВАНИЯ}},
+    настоящим подтверждаю и выражаю свое безусловное и безотзывное согласие на безакцептное списание
+    денежных средств, а также на осуществление автоплатежей с банковской карты, привязанной к моему личному
+    кабинету.
+  </p>
+
+  <ol>
+    <li>
+      Настоящим Я даю согласие на списание денежных средств: со счета и/или банковской карты, привязанной к
+      моему личному кабинету на сайте <a href="https://ebike-rental-cheb.ru/">https://ebike-rental-cheb.ru/</a>, включая текущие и будущие карты, которые
+      будут мной добавлены или заменены.
+    </li>
+  </ol>
+
+  <p>
+    Списание осуществляется Индивидуальным предпринимателем "ИП Лунгу Эрнест Аркадьевич", ИНН
+    211902935729, ОГРН 326210000104258 на основании и во исполнение обязательств по договору- оферте,
+    размещенной на сайте <a href="https://ebike-rental-cheb.ru/">https://ebike-rental-cheb.ru/</a>. (Акт приема передачи от {{ДАТА_ДОГОВОРА}}
+    {{НОМЕР_ДОГОВОРА}})
+  </p>
+
+  <ol start="2">
+    <li>
+      Автоплатеж осуществляется без дополнительного подтверждения с моей стороны:
+      <ul>
+        <li>в размере, определяемом условиями договора, тарифами и/или расчетными документами ИП "ИП Лунгу Эрнест Аркадьевич";</li>
+        <li>с периодичностью, установленной договором, графиком платежей либо при наступлении обязанности по оплате;</li>
+        <li>в том числе для оплаты услуг, подписок, штрафов, неустоек, процентов и иных предусмотренных договором платежей.</li>
+      </ul>
+    </li>
+    <li>
+      Списание может производиться с использованием платежных систем Visa / Mastercard / Мир и иных
+      платежных инструментов, доступных через личный кабинет, включая механизм рекуррентных (повторяющихся)
+      платежей.
+    </li>
+    <li>
+      Настоящее согласие действует с момента его принятия (подписания либо подтверждения в электронной
+      форме) и до полного исполнения обязательств по договору, либо отзыва согласия в порядке, установленном
+      договором и законодательством РФ.
+    </li>
+  </ol>
+
+  <p>Подписывая данное согласие я подтверждаю, что</p>
+  <ul>
+    <li>ознакомлен(а) с условиями договора- оферты, размещённого на сайте <a href="https://ebike-rental-cheb.ru/">https://ebike-rental-cheb.ru/</a> и настоящего согласия;</li>
+    <li>понимаю правовые и финансовые последствия автоплатежа и безакцептного списания;</li>
+    <li>даю согласие добровольно, в том числе путем совершения конклюдентных действий, в том числе подписания настоящего согласия и /или акта выдачи имущества.</li>
+  </ul>
+
+  <div class="signature">
+    <div><strong>Подпись:</strong> _______________________</div>
+    <div>{{АРЕНДАТОР_ФИО}}</div>
+    <div>{{ДАТА_ДОГОВОРА}}</div>
+  </div>
+</section>
+
+<!-- Page 3: subscription and liability notice -->
+<section class="page page-3">
+  <h1>ПОДПИСКА</h1>
+  <div class="subtitle">
+    о предупреждении об уголовной<br>
+    и материальной ответственности
+  </div>
+
+  <div class="city-date-loose">
+    <span style="margin-left: 24pt">г. Чебоксары</span>
+    <span>{{ДАТА_ДОГОВОРА}}</span>
+  </div>
+
+  <p>
+    Я, {{АРЕНДАТОР_ФИО}}, нижеподписавшийся, паспорт {{ПАСПОРТ_СЕРИЯ}} {{ПАСПОРТ_НОМЕР}}, РФ, выдан
+    {{ПАСПОРТ_ВЫДАН_КЕМ}} {{ПАСПОРТ_ДАТА_ВЫДАЧИ}},
+  </p>
+
+  <p>
+    даю настоящую подписку в том, что мне разъяснена уголовная ответственность за
+    <span class="underline">незаконного удержание чужого имущества (велосипеда)</span> вверенного мне: по ст. 158 (кража), ст. 159 (мошенничество), ст. 160
+    (присвоение и растрата) Уголовного Кодекса РФ.
+  </p>
+
+  <div class="liability">
+    <p>
+      мне разъяснена <strong>(возможная)</strong> материальная ответственность
+      <span class="underline">за неоплату, невозврат, причинение ущерба
+      чужому имущества (велосипеду)</span> в следующем размере:
+    </p>
+    <p>
+      электровелосипед – {{МАТ_ОТВЕТСТВЕННОСТЬ_ГОД}} рублей (подписка не оплачивалась 1+ год) с
+      учетом штрафа:
+    </p>
+    <p class="penalty">
+      {{МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_ВЕЛО}} <em>рублей в случае потери электровелосипеда</em>
+    </p>
+    <p class="penalty">
+      {{МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_АКБ}} <em>рублей в случае потери аккумулятора от электровелосипеда</em>
+    </p>
+  </div>
+
+  <p class="more-title">КРОМЕ ТОГО, БУДЕТ:</p>
+  <ul class="consequences">
+    <li>- наложено взыскание на любой доход;</li>
+    <li>- наложен арест на имущество;</li>
+    <li>- испорчена кредитная история и репутация;</li>
+    <li>- сложно устроиться на работу;</li>
+    <li>- назначено уголовное наказание (до 2 лет лишения свободы);</li>
+    <li>- <span class="underline">ограничен выезд за границу;</span></li>
+    <li>- Ограничен въезд в Российскую Федерацию.</li>
+  </ul>
+
+  <div class="signature">
+    <div><strong>Подпись:</strong> _______________________</div>
+    <div>{{АРЕНДАТОР_ФИО}}</div>
+    <div>{{ДАТА_ДОГОВОРА}}</div>
+  </div>
+</section>
+
+</body>
+</html>

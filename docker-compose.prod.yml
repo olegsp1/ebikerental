@@ -4,8 +4,7 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 #
 # Only the web ports are published; PostgreSQL and the API stay on the internal
-# network. The contract template PDF must be present at the repository root
-# because the API embeds it at build time.
+# network. The HTML contract template is embedded into the API at build time.
 
 # Separate project name so the production stack never shares networks or
 # volumes with the local dev stack from docker-compose.yml.

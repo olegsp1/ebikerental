@@ -1687,6 +1687,86 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
+.battery-picker {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.battery-picker legend {
+  padding: 0;
+  color: var(--light);
+  font-weight: 800;
+}
+
+.battery-options {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.battery-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--gray);
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.battery-option input[type='checkbox'] {
+  margin-top: 0.2rem;
+}
+
+.battery-option strong {
+  color: var(--light);
+}
+
+.rental-total {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--red);
+  background: rgba(160, 0, 0, 0.14);
+  color: var(--light);
+}
+
+.battery-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.battery-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+}
+
+.battery-row__info {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.battery-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
 .rental-payment-card {
   border: 1px solid var(--red);
   background: rgba(160, 0, 0, 0.2);
@@ -1801,6 +1881,14 @@ textarea {
   }
 
   .rental-deal-row__actions {
+    justify-content: flex-start;
+  }
+
+  .battery-row {
+    grid-template-columns: 1fr;
+  }
+
+  .battery-row__actions {
     justify-content: flex-start;
   }
 

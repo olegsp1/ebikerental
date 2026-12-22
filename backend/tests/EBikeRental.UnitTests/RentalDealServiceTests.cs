@@ -103,6 +103,129 @@ public sealed class RentalDealServiceTests
         Assert.NotNull(fixture.ContractGenerator.LastData);
         Assert.Equal("1234", fixture.ContractGenerator.LastData!.PassportSeries);
         Assert.Equal("567890", fixture.ContractGenerator.LastData!.PassportNumber);
+        Assert.Equal("ОВД района", fixture.ContractGenerator.LastData!.PassportIssuedBy);
+        Assert.Equal(new DateOnly(2015, 3, 1), fixture.ContractGenerator.LastData!.PassportIssueDate);
+    }
+
+    [Fact]
+    public async Task CreateAsync_FillsBikeContractFieldsIntoContract()
+    {
+        var fixture = new Fixture();
+        fixture.Bike.Charger = "Elvira 54.6V 2A";
+        fixture.Bike.ChargerValueKop = 150_000;
+        fixture.Bike.ValueKop = 2_000_000;
+        fixture.Bike.LossPenaltyKop = 1_500_000;
+
+        await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 1),
+            null,
+            null);
+
+        var contract = fixture.ContractGenerator.LastData!;
+        Assert.Equal("Elvira 54.6V 2A", contract.Charger);
+        Assert.Equal(150_000, contract.ChargerValueKop);
+        Assert.Equal(2_000_000, contract.BikeValueKop);
+        Assert.Equal(1_500_000, contract.BikeLossPenaltyKop);
+        Assert.NotEqual(fixture.Bike.DepositKop, contract.BikeValueKop);
+    }
+
+    [Fact]
+    public async Task CreateAsync_AddsSelectedBatteriesToTotalAndSnapshotsThem()
+    {
+        var fixture = new Fixture();
+        var first = fixture.AddBattery(
+            "Elvira",
+            "48V 12Ah",
+            "Elvira City 26",
+            dailyPriceKop: 10_000,
+            valueKop: 1_500_000,
+            lossPenaltyKop: 2_000_000);
+        var second = fixture.AddBattery(
+            "Elvira",
+            "48V 16Ah",
+            "Elvira City 26, Elvira Cargo",
+            dailyPriceKop: 15_000,
+            valueKop: 2_000_000,
+            lossPenaltyKop: 2_500_000);
+
+        var result = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 3,
+                BatteryIds: [first.Id, second.Id]),
+            null,
+            null);
+
+        Assert.NotNull(result);
+        // (50 000 bike + 10 000 + 15 000 batteries) * 3 days
+        Assert.Equal(225_000, result!.AmountKop);
+        Assert.Equal(225_000, fixture.TBank.LastAmountKop);
+        Assert.Equal(25_000, result.BatteriesDailyPriceKop);
+        Assert.Equal(2, result.Batteries.Count);
+
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        Assert.Equal(2, rental.Batteries.Count);
+        var snapshot = Assert.Single(rental.Batteries, item => item.BatteryId == first.Id);
+        Assert.Equal("Elvira", snapshot.Brand);
+        Assert.Equal("48V 12Ah", snapshot.Name);
+        Assert.Equal("Elvira City 26", snapshot.CompatibleModels);
+        Assert.Equal(10_000, snapshot.DailyPriceKop);
+        Assert.Equal(1_500_000, snapshot.ValueKop);
+        Assert.Equal(2_000_000, snapshot.LossPenaltyKop);
+
+        var contract = fixture.ContractGenerator.LastData!;
+        Assert.Equal(225_000, contract.TotalKop);
+        Assert.Equal(2, contract.Batteries.Count);
+        Assert.Contains(contract.Batteries, item => item.CompatibleModels == "Elvira City 26");
+        Assert.Contains(
+            contract.Batteries,
+            item => item.LossPenaltyKop == 2_500_000);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsUnknownOrInactiveBattery()
+    {
+        var fixture = new Fixture();
+        var inactive = fixture.AddBattery(
+            "Elvira",
+            "48V 12Ah",
+            "Elvira City 26",
+            dailyPriceKop: 10_000,
+            valueKop: 1_500_000);
+        inactive.IsActive = false;
+
+        var missing = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreateAsync(
+                new CreateRentalDealCommand(
+                    fixture.User.Id,
+                    fixture.Bike.Id,
+                    null,
+                    1,
+                    BatteryIds: [Guid.NewGuid()]),
+                null,
+                null));
+        Assert.Equal("battery_not_found", missing.Code);
+
+        var disabled = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreateAsync(
+                new CreateRentalDealCommand(
+                    fixture.User.Id,
+                    fixture.Bike.Id,
+                    null,
+                    1,
+                    BatteryIds: [inactive.Id]),
+                null,
+                null));
+        Assert.Equal("battery_inactive", disabled.Code);
+
+        Assert.Empty(fixture.Rentals.Rentals);
+        Assert.Equal(0, fixture.TBank.InitCalls);
     }
 
     [Fact]
@@ -380,6 +503,7 @@ public sealed class RentalDealServiceTests
 
             Service = new RentalDealService(
                 Rentals,
+                Batteries,
                 Documents,
                 Passports,
                 ContractGenerator,
@@ -395,11 +519,37 @@ public sealed class RentalDealServiceTests
         public User User { get; }
         public Bike Bike { get; }
         public FakeRentalRepository Rentals { get; } = new();
+        public FakeBatteryRepository Batteries { get; } = new();
         public FakeDocumentSigningService Documents { get; } = new();
         public FakePassportDataService Passports { get; } = new();
         public FakeContractGenerator ContractGenerator { get; } = new();
         public FakeTBankClient TBank { get; } = new();
         public RentalDealService Service { get; }
+
+        public Battery AddBattery(
+            string brand,
+            string name,
+            string compatibleModels,
+            int dailyPriceKop,
+            int valueKop,
+            int lossPenaltyKop = 0)
+        {
+            var battery = new Battery
+            {
+                Id = Guid.NewGuid(),
+                Brand = brand,
+                Name = name,
+                CompatibleModels = compatibleModels,
+                DailyPriceKop = dailyPriceKop,
+                ValueKop = valueKop,
+                LossPenaltyKop = lossPenaltyKop,
+                IsActive = true,
+                CreatedAt = Now
+            };
+
+            Batteries.Batteries.Add(battery);
+            return battery;
+        }
 
         public (Rental Rental, Payment Payment) AddPendingDeal()
         {
@@ -445,6 +595,52 @@ public sealed class RentalDealServiceTests
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class FakeBatteryRepository : IBatteryRepository
+    {
+        public List<Battery> Batteries { get; } = [];
+
+        public Task<IReadOnlyList<Battery>> GetAllAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Battery>>(Batteries.ToList());
+
+        public Task<IReadOnlyList<Battery>> GetActiveAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Battery>>(
+                Batteries.Where(battery => battery.IsActive).ToList());
+
+        public Task<Battery?> GetByIdAsync(
+            Guid id,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Batteries.FirstOrDefault(battery => battery.Id == id));
+
+        public Task<Battery?> GetByIdForUpdateAsync(
+            Guid id,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Batteries.FirstOrDefault(battery => battery.Id == id));
+
+        public Task<IReadOnlyList<Battery>> GetByIdsAsync(
+            IReadOnlyCollection<Guid> ids,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Battery>>(
+                Batteries.Where(battery => ids.Contains(battery.Id)).ToList());
+
+        public Task AddAsync(Battery battery, CancellationToken cancellationToken = default)
+        {
+            Batteries.Add(battery);
+            return Task.CompletedTask;
+        }
+
+        public void Remove(Battery battery) => Batteries.Remove(battery);
+
+        public Task<bool> HasRentalsAsync(
+            Guid batteryId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private sealed class FakeRentalRepository : IRentalRepository
@@ -653,10 +849,12 @@ public sealed class RentalDealServiceTests
     {
         public ContractDocumentData? LastData { get; private set; }
 
-        public byte[] Render(ContractDocumentData data)
+        public Task<byte[]> RenderAsync(
+            ContractDocumentData data,
+            CancellationToken cancellationToken = default)
         {
             LastData = data;
-            return [1, 2, 3];
+            return Task.FromResult<byte[]>([1, 2, 3]);
         }
     }
 

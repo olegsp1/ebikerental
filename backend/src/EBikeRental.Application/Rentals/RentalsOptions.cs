@@ -7,16 +7,15 @@ public sealed class RentalsOptions
 {
     public const string SectionName = "Rentals";
 
-    public string LessorName { get; set; } = "ИП Пелеев Артём";
-    public string LessorInn { get; set; } = "12378562138";
-    public string LessorOgrn { get; set; } = string.Empty;
+    public string LessorName { get; set; } = "Лунгу Эрнест Аркадьевич";
+    public string LessorInn { get; set; } = "211902935729";
+    public string LessorOgrn { get; set; } = "326210000104258";
     public string LessorAddress { get; set; } = "г. Чебоксары, ул. Эльгера, д. 1";
     public string LessorPhone { get; set; } = "8 800 555-35-35";
     public string LessorEmail { get; set; } = "80050@mail.ru";
 
     /// <summary>
-    /// Settlement account details of the T-Bank merchant account. Multi-line text
-    /// is rendered into the contract requisites block.
+    /// Settlement account details of the T-Bank merchant account.
     /// </summary>
     public string SettlementRequisites { get; set; } = string.Empty;
 
@@ -27,6 +26,13 @@ public sealed class RentalsOptions
     public string StorageTerm { get; set; } = "3 года";
     public string SignatureKind { get; set; } = "Простая электронная подпись";
     public string RefundPeriod { get; set; } = "10 (десяти) календарных";
+
+    /// <summary>
+    /// Annual material-liability amount printed in the subscription page of the
+    /// act, in kopecks; rendered as whole rubles (zero renders as "—").
+    /// Per-bike loss amounts are stored on the bike and battery records.
+    /// </summary>
+    public int MaterialLiabilityYearKop { get; set; }
 
     public bool PollingEnabled { get; set; } = true;
     public int PollingIntervalSeconds { get; set; } = 60;
@@ -46,23 +52,43 @@ public sealed record ContractRequisites(
     string PrivacyPolicyUrl,
     string StorageTerm,
     string SignatureKind,
-    string RefundPeriod);
+    string RefundPeriod,
+    int MaterialLiabilityYearKop);
+
+public sealed record ContractBatteryData(
+    string Brand,
+    string Model,
+    string CompatibleModels,
+    int DailyPriceKop,
+    int ValueKop,
+    int LossPenaltyKop);
 
 public sealed record ContractDocumentData(
     string ContractNumber,
+    string DealNumber,
     DateOnly ContractDate,
     string CustomerFullName,
     string CustomerPhone,
     string? CustomerEmail,
+    DateOnly? CustomerBirthDate,
     string? PassportSeries,
     string? PassportNumber,
+    string? PassportIssuedBy,
+    DateOnly? PassportIssueDate,
+    string? PassportRegistration,
+    string? CustomerActualAddress,
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
     int Days,
-    string BikeName,
+    string BikeBrand,
     string BikeInventoryNo,
     string? BikeSerialNo,
     int DailyPriceKop,
     int TotalKop,
     int DepositKop,
+    int BikeValueKop,
+    int BikeLossPenaltyKop,
+    string? Charger,
+    int ChargerValueKop,
+    IReadOnlyList<ContractBatteryData> Batteries,
     ContractRequisites Requisites);

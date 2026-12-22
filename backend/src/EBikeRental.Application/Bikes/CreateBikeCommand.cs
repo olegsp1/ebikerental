@@ -21,6 +21,10 @@ public sealed record CreateBikeCommand
     public short? MaxLoadKg { get; init; }
     public string? IngressProtection { get; init; }
     public string? StandType { get; init; }
+    public string? Charger { get; init; }
+    public int ChargerValueKop { get; init; }
+    public int ValueKop { get; init; }
+    public int LossPenaltyKop { get; init; }
 
     public string? Description { get; init; }
     public string? CountryOfOrigin { get; init; }

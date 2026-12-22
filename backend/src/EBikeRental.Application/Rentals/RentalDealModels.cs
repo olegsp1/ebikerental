@@ -11,7 +11,17 @@ public sealed record CreateRentalDealCommand(
     Guid UserId,
     Guid BikeId,
     DateOnly? StartDate,
-    int Days);
+    int Days,
+    IReadOnlyList<Guid>? BatteryIds = null);
+
+public sealed record RentalBatteryView(
+    Guid BatteryId,
+    string Brand,
+    string Model,
+    string CompatibleModels,
+    int DailyPriceKop,
+    int ValueKop,
+    int LossPenaltyKop);
 
 public sealed record RentalDealView(
     Guid Id,
@@ -35,6 +45,8 @@ public sealed record RentalDealView(
     string? QrCodeDataUrl,
     Guid DocumentId,
     string DocumentStatus,
-    bool DocumentSigned);
+    bool DocumentSigned,
+    IReadOnlyList<RentalBatteryView> Batteries,
+    int BatteriesDailyPriceKop);
 
 public sealed record RentalRefreshResult(int Checked, int Succeeded, int Failed);

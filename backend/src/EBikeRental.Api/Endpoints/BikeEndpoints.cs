@@ -277,6 +277,21 @@ public static class BikeEndpoints
             errors["depositKop"] = ["Deposit cannot be negative."];
         }
 
+        if (request.ChargerValueKop < 0)
+        {
+            errors["chargerValueKop"] = ["Charger value cannot be negative."];
+        }
+
+        if (request.ValueKop < 0)
+        {
+            errors["valueKop"] = ["Estimated value cannot be negative."];
+        }
+
+        if (request.LossPenaltyKop < 0)
+        {
+            errors["lossPenaltyKop"] = ["Loss penalty cannot be negative."];
+        }
+
         if (!string.IsNullOrWhiteSpace(request.Status) &&
             (!Enum.TryParse<BikeStatus>(request.Status, ignoreCase: true, out var status) ||
              !Enum.IsDefined(status)))

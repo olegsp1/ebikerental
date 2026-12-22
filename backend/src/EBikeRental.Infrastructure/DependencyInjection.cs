@@ -76,6 +76,7 @@ public static class DependencyInjection
 
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IBikeRepository, BikeRepository>();
+        services.AddScoped<IBatteryRepository, BatteryRepository>();
         services.AddScoped<IBikeRequestRepository, BikeRequestRepository>();
         services.AddScoped<IAuthRepository, AuthRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();

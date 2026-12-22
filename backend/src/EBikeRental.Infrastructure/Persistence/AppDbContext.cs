@@ -8,6 +8,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Bike> Bikes => Set<Bike>();
     public DbSet<BikePhoto> BikePhotos => Set<BikePhoto>();
     public DbSet<BikeRequest> BikeRequests => Set<BikeRequest>();
+    public DbSet<Battery> Batteries => Set<Battery>();
     public DbSet<User> Users => Set<User>();
     public DbSet<AdminAccount> AdminAccounts => Set<AdminAccount>();
     public DbSet<PhoneCallVerification> PhoneCallVerifications => Set<PhoneCallVerification>();
@@ -19,6 +20,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<DocumentSignature> DocumentSignatures => Set<DocumentSignature>();
     public DbSet<SigningEvent> SigningEvents => Set<SigningEvent>();
     public DbSet<Rental> Rentals => Set<Rental>();
+    public DbSet<RentalBattery> RentalBatteries => Set<RentalBattery>();
     public DbSet<RentalAct> RentalActs => Set<RentalAct>();
     public DbSet<Incident> Incidents => Set<Incident>();
     public DbSet<PaymentMethod> PaymentMethods => Set<PaymentMethod>();

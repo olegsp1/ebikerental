@@ -187,6 +187,9 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         }
 
         ArgumentOutOfRangeException.ThrowIfNegative(command.DepositKop);
+        ArgumentOutOfRangeException.ThrowIfNegative(command.ChargerValueKop);
+        ArgumentOutOfRangeException.ThrowIfNegative(command.ValueKop);
+        ArgumentOutOfRangeException.ThrowIfNegative(command.LossPenaltyKop);
 
         if (!Enum.IsDefined(command.Status))
         {
@@ -212,6 +215,10 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         bike.MaxLoadKg = command.MaxLoadKg;
         bike.IngressProtection = TrimOrNull(command.IngressProtection);
         bike.StandType = TrimOrNull(command.StandType);
+        bike.Charger = TrimOrNull(command.Charger);
+        bike.ChargerValueKop = command.ChargerValueKop;
+        bike.ValueKop = command.ValueKop;
+        bike.LossPenaltyKop = command.LossPenaltyKop;
         bike.Description = TrimOrNull(command.Description);
         bike.CountryOfOrigin = TrimOrNull(command.CountryOfOrigin);
         bike.WarrantyInfo = TrimOrNull(command.WarrantyInfo);

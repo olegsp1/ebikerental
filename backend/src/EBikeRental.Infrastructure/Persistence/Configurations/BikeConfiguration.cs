@@ -31,6 +31,10 @@ public sealed class BikeConfiguration : IEntityTypeConfiguration<Bike>
         builder.Property(x => x.MaxLoadKg).HasColumnName("max_load_kg");
         builder.Property(x => x.IngressProtection).HasColumnName("ingress_protection").HasMaxLength(20);
         builder.Property(x => x.StandType).HasColumnName("stand_type").HasMaxLength(50);
+        builder.Property(x => x.Charger).HasColumnName("charger").HasMaxLength(200);
+        builder.Property(x => x.ChargerValueKop).HasColumnName("charger_value_kop").IsRequired();
+        builder.Property(x => x.ValueKop).HasColumnName("value_kop").IsRequired();
+        builder.Property(x => x.LossPenaltyKop).HasColumnName("loss_penalty_kop").IsRequired();
 
         builder.Property(x => x.Description).HasColumnName("description");
         builder.Property(x => x.CountryOfOrigin).HasColumnName("country_of_origin").HasMaxLength(100);

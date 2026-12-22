@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { AdminBatteriesSection } from '../features/batteries/AdminBatteriesSection'
 import { AdminBikesSection } from '../features/bikes/AdminBikesSection'
 
 /**
@@ -14,7 +15,8 @@ export function AdminBikesPage() {
           <h1>Велосипеды в системе</h1>
           <p className="muted">
             Редактируйте карточки, меняйте статус и удаляйте велосипеды без аренд.
-            Здесь же видно, кто и на какие даты арендует велосипед.
+            Здесь же видно, кто и на какие даты арендует велосипед, и ведётся склад
+            аккумуляторов.
           </p>
         </div>
         <Link className="button button--ghost" to="/admin">
@@ -23,6 +25,8 @@ export function AdminBikesPage() {
       </div>
 
       <AdminBikesSection />
+
+      <AdminBatteriesSection />
     </section>
   )
 }

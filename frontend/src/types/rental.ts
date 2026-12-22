@@ -15,6 +15,16 @@ export type RentalDocumentStatus =
   | 'cancelled'
   | string
 
+export interface RentalBattery {
+  batteryId: string
+  brand: string
+  model: string
+  compatibleModels: string
+  dailyPriceKop: number
+  valueKop: number
+  lossPenaltyKop: number
+}
+
 export interface RentalDeal {
   id: string
   userId: string
@@ -38,6 +48,8 @@ export interface RentalDeal {
   documentId: string
   documentStatus: RentalDocumentStatus
   documentSigned: boolean
+  batteries: RentalBattery[]
+  batteriesDailyPriceKop: number
 }
 
 export interface CreateRentalDealPayload {
@@ -45,4 +57,5 @@ export interface CreateRentalDealPayload {
   bikeId: string
   startDate: string | null
   days: number
+  batteryIds: string[]
 }

@@ -55,6 +55,80 @@ public sealed class BikeCatalogServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_PersistsChargerFields()
+    {
+        var repository = new FakeBikeRepository();
+        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+
+        var bike = await service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0006",
+            DailyPriceKop = 350_000,
+            Charger = "  Elvira 54.6V 2A  ",
+            ChargerValueKop = 150_000
+        });
+
+        Assert.Equal("Elvira 54.6V 2A", bike.Charger);
+        Assert.Equal(150_000, bike.ChargerValueKop);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsNegativeChargerValue()
+    {
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0007",
+            DailyPriceKop = 350_000,
+            ChargerValueKop = -1
+        }));
+    }
+
+    [Fact]
+    public async Task CreateAsync_PersistsValueAndLossPenalty()
+    {
+        var repository = new FakeBikeRepository();
+        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+
+        var bike = await service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0008",
+            DailyPriceKop = 350_000,
+            ValueKop = 2_000_000,
+            LossPenaltyKop = 1_500_000
+        });
+
+        Assert.Equal(2_000_000, bike.ValueKop);
+        Assert.Equal(1_500_000, bike.LossPenaltyKop);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsNegativeValueOrLossPenalty()
+    {
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0009",
+            DailyPriceKop = 350_000,
+            ValueKop = -1
+        }));
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
+        {
+            Name = "City e-bike",
+            InventoryNo = "EB-0010",
+            DailyPriceKop = 350_000,
+            LossPenaltyKop = -1
+        }));
+    }
+
+    [Fact]
     public async Task CreateAsync_RejectsNonPositiveDailyPrice()
     {
         var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());

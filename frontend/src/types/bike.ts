@@ -25,6 +25,10 @@ export interface Bike {
   maxLoadKg: number | null
   ingressProtection: string | null
   standType: string | null
+  charger: string | null
+  chargerValueKop: number
+  valueKop: number
+  lossPenaltyKop: number
   description: string | null
   countryOfOrigin: string | null
   warrantyInfo: string | null
@@ -55,6 +59,10 @@ export interface CreateBikePayload {
   maxLoadKg?: number | null
   ingressProtection?: string | null
   standType?: string | null
+  charger?: string | null
+  chargerValueKop?: number
+  valueKop?: number
+  lossPenaltyKop?: number
   description?: string | null
   countryOfOrigin?: string | null
   warrantyInfo?: string | null

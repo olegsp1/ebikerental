@@ -1,4 +1,4 @@
-# Build context: repository root (the contract template PDF lives there).
+# Build context: repository root (the solution and embedded HTML contract template live there).
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
@@ -21,9 +21,14 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_EnableDiagnostics=0
 
-# curl is only needed for the container healthcheck.
+# curl is only needed for the container healthcheck. Chromium renders the HTML
+# contract template to PDF; the fonts cover Cyrillic and Arial-compatible metrics.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends \
+        curl \
+        chromium \
+        fonts-liberation \
+        fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build --chown=app:app /app/publish ./

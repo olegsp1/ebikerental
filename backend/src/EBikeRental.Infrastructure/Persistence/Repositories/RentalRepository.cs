@@ -37,6 +37,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.User)
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
+            .Include(rental => rental.Batteries)
             .FirstOrDefaultAsync(rental => rental.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<Rental>> GetRentalsAsync(
@@ -46,6 +47,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.User)
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
+            .Include(rental => rental.Batteries)
             .OrderByDescending(rental => rental.StartedAt)
             .ToListAsync(cancellationToken);
 
@@ -57,6 +59,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.User)
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
+            .Include(rental => rental.Batteries)
             .Where(rental => rental.UserId == userId)
             .OrderByDescending(rental => rental.StartedAt)
             .ToListAsync(cancellationToken);

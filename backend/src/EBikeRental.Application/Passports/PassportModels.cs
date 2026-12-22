@@ -5,14 +5,18 @@ public sealed record PassportData(
     string Number,
     string IssuedBy,
     DateOnly IssueDate,
-    string DepartmentCode);
+    string DepartmentCode,
+    string? RegistrationAddress = null,
+    string? ActualAddress = null);
 
 public sealed record PassportDataInput(
     string? Series,
     string? Number,
     string? IssuedBy,
     DateOnly? IssueDate,
-    string? DepartmentCode);
+    string? DepartmentCode,
+    string? RegistrationAddress = null,
+    string? ActualAddress = null);
 
 public sealed record PassportProfile(
     Guid UserId,

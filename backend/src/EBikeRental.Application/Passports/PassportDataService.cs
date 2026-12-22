@@ -12,6 +12,7 @@ public sealed partial class PassportDataService(
 {
     private const int RetentionYears = 3;
     private const int MaxIssuedByLength = 255;
+    private const int MaxAddressLength = 255;
 
     public async Task<PassportProfile?> GetAsync(
         Guid userId,
@@ -144,12 +145,49 @@ public sealed partial class PassportDataService(
             departmentCode = $"{departmentCode[..3]}-{departmentCode[3..]}";
         }
 
+        var registrationAddress = NormalizeAddress(
+            input.RegistrationAddress,
+            "invalid_passport_registration_address",
+            "Адрес регистрации",
+            "registrationAddress");
+
+        var actualAddress = NormalizeAddress(
+            input.ActualAddress,
+            "invalid_passport_actual_address",
+            "Фактическое место проживания",
+            "actualAddress");
+
         return new PassportData(
             series,
             number,
             issuedBy,
             input.IssueDate.Value,
-            departmentCode);
+            departmentCode,
+            registrationAddress,
+            actualAddress);
+    }
+
+    private static string? NormalizeAddress(
+        string? value,
+        string code,
+        string fieldTitle,
+        string field)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        if (trimmed.Length > MaxAddressLength)
+        {
+            throw new PassportDataException(
+                code,
+                $"Поле «{fieldTitle}» не должно превышать {MaxAddressLength} символов.",
+                field);
+        }
+
+        return trimmed;
     }
 
     private static PassportProfile ToProfile(User user, PassportData? passport)

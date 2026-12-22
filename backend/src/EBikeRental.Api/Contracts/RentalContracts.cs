@@ -6,7 +6,17 @@ public sealed record CreateRentalDealRequest(
     Guid UserId,
     Guid BikeId,
     DateOnly? StartDate,
-    int? Days);
+    int? Days,
+    IReadOnlyList<Guid>? BatteryIds = null);
+
+public sealed record RentalBatteryResponse(
+    Guid BatteryId,
+    string Brand,
+    string Model,
+    string CompatibleModels,
+    int DailyPriceKop,
+    int ValueKop,
+    int LossPenaltyKop);
 
 public sealed record RentalDealResponse(
     Guid Id,
@@ -30,7 +40,9 @@ public sealed record RentalDealResponse(
     string? QrCodeDataUrl,
     Guid DocumentId,
     string DocumentStatus,
-    bool DocumentSigned)
+    bool DocumentSigned,
+    IReadOnlyList<RentalBatteryResponse> Batteries,
+    int BatteriesDailyPriceKop)
 {
     public static RentalDealResponse FromModel(RentalDealView view) => new(
         view.Id,
@@ -54,5 +66,16 @@ public sealed record RentalDealResponse(
         view.QrCodeDataUrl,
         view.DocumentId,
         view.DocumentStatus,
-        view.DocumentSigned);
+        view.DocumentSigned,
+        view.Batteries
+            .Select(battery => new RentalBatteryResponse(
+                battery.BatteryId,
+                battery.Brand,
+                battery.Model,
+                battery.CompatibleModels,
+                battery.DailyPriceKop,
+                battery.ValueKop,
+                battery.LossPenaltyKop))
+            .ToList(),
+        view.BatteriesDailyPriceKop);
 }

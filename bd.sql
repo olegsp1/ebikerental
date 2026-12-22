@@ -115,6 +115,10 @@ CREATE TABLE bikes (
     max_load_kg                 smallint,                     -- максимальная нагрузка
     ingress_protection          varchar(20),                  -- защита от влаги и пыли (IP54...)
     stand_type                  varchar(50),                  -- тип подножки
+    charger                     varchar(200),                 -- зарядное устройство (марка/модель)
+    charger_value_kop           int NOT NULL DEFAULT 0 CHECK (charger_value_kop >= 0), -- стоимость зарядного устройства, коп.
+    value_kop                   int NOT NULL DEFAULT 0 CHECK (value_kop >= 0), -- оценочная стоимость велосипеда для акта, коп.
+    loss_penalty_kop            int NOT NULL DEFAULT 0 CHECK (loss_penalty_kop >= 0), -- штраф при потере велосипеда, коп.
 
     -- карточка товара для заявки на терминал (эквайринг)
     description                 text,                         -- подробное описание и потребительские свойства
@@ -144,6 +148,20 @@ CREATE TABLE bike_photos (
 );
 
 CREATE INDEX ix_bike_photos_bike_sort ON bike_photos (bike_id, sort_order);
+
+-- ============ Аккумуляторы ============
+CREATE TABLE batteries (
+    id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    brand               varchar(100) NOT NULL,            -- марка АКБ
+    name                varchar(100) NOT NULL,            -- модель АКБ
+    compatible_models   varchar(200) NOT NULL,            -- подходящие модели велосипедов
+    daily_price_kop     int NOT NULL DEFAULT 0 CHECK (daily_price_kop >= 0), -- доплата за сутки
+    value_kop           int NOT NULL DEFAULT 0 CHECK (value_kop >= 0),       -- оценочная стоимость
+    loss_penalty_kop    int NOT NULL DEFAULT 0 CHECK (loss_penalty_kop >= 0), -- штраф при потере АКБ
+    is_active           boolean NOT NULL DEFAULT true,
+    created_at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_batteries_brand ON batteries (brand);
 
 -- ============ Заявки на аренду ============
 CREATE TABLE bike_requests (
@@ -223,6 +241,19 @@ CREATE TABLE rentals (
 CREATE INDEX idx_rentals_user ON rentals(user_id, started_at DESC);
 CREATE INDEX idx_rentals_due  ON rentals(next_payment_due) WHERE status = 'active';
 CREATE UNIQUE INDEX uq_active_rental_bike ON rentals(bike_id) WHERE status = 'active';
+
+CREATE TABLE rental_batteries (                              -- аккумуляторы, выданные по сделке
+    rental_id           uuid NOT NULL REFERENCES rentals(id) ON DELETE CASCADE,
+    battery_id          uuid NOT NULL REFERENCES batteries(id),
+    brand               varchar(100) NOT NULL,            -- снимок марки на момент сделки
+    name                varchar(100) NOT NULL,            -- снимок модели на момент сделки
+    compatible_models   varchar(200) NOT NULL,
+    daily_price_kop     int NOT NULL,                     -- доплата за сутки, зафиксированная в сделке
+    value_kop           int NOT NULL,                     -- оценочная стоимость для акта
+    loss_penalty_kop    int NOT NULL,                     -- штраф при потере АКБ для акта
+    PRIMARY KEY (rental_id, battery_id)
+);
+CREATE INDEX ix_rental_batteries_battery ON rental_batteries (battery_id);
 
 CREATE TABLE rental_acts (                                    -- акты передачи и возврата
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),

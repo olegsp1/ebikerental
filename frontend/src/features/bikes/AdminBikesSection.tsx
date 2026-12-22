@@ -31,6 +31,10 @@ interface BikeFormState {
   maxLoadKg: string
   ingressProtection: string
   standType: string
+  charger: string
+  chargerValueRub: string
+  valueRub: string
+  lossPenaltyRub: string
   description: string
   countryOfOrigin: string
   warrantyInfo: string
@@ -59,6 +63,10 @@ const emptyForm: BikeFormState = {
   maxLoadKg: '',
   ingressProtection: '',
   standType: '',
+  charger: '',
+  chargerValueRub: '',
+  valueRub: '',
+  lossPenaltyRub: '',
   description: '',
   countryOfOrigin: '',
   warrantyInfo: '',
@@ -98,6 +106,10 @@ function bikeToForm(bike: Bike): BikeFormState {
     maxLoadKg: bike.maxLoadKg?.toString() ?? '',
     ingressProtection: bike.ingressProtection ?? '',
     standType: bike.standType ?? '',
+    charger: bike.charger ?? '',
+    chargerValueRub: (bike.chargerValueKop / 100).toString(),
+    valueRub: (bike.valueKop / 100).toString(),
+    lossPenaltyRub: (bike.lossPenaltyKop / 100).toString(),
     description: bike.description ?? '',
     countryOfOrigin: bike.countryOfOrigin ?? '',
     warrantyInfo: bike.warrantyInfo ?? '',
@@ -337,6 +349,10 @@ export function AdminBikesSection() {
       maxLoadKg: toNumberOrNull(form.maxLoadKg),
       ingressProtection: form.ingressProtection || null,
       standType: form.standType || null,
+      charger: form.charger || null,
+      chargerValueKop: Math.round(Number(form.chargerValueRub || '0') * 100),
+      valueKop: Math.round(Number(form.valueRub || '0') * 100),
+      lossPenaltyKop: Math.round(Number(form.lossPenaltyRub || '0') * 100),
       description: form.description || null,
       countryOfOrigin: form.countryOfOrigin || null,
       warrantyInfo: form.warrantyInfo || null,
@@ -540,6 +556,36 @@ export function AdminBikesSection() {
                 label="Тип подножки"
                 value={form.standType}
                 onChange={(value) => updateField('standType', value)}
+              />
+              <Field
+                label="Зарядное устройство"
+                value={form.charger}
+                onChange={(value) => updateField('charger', value)}
+                placeholder="Elvira 54.6V 2A"
+              />
+              <Field
+                label="Стоимость зарядного устройства, ₽"
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.chargerValueRub}
+                onChange={(value) => updateField('chargerValueRub', value)}
+              />
+              <Field
+                label="Оценочная стоимость, ₽"
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.valueRub}
+                onChange={(value) => updateField('valueRub', value)}
+              />
+              <Field
+                label="Штраф при потере велосипеда, ₽"
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.lossPenaltyRub}
+                onChange={(value) => updateField('lossPenaltyRub', value)}
               />
             </div>
           </fieldset>

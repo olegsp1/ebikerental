@@ -7,17 +7,28 @@ public sealed record SavePassportDataRequest(
     string? Number,
     string? IssuedBy,
     string? IssueDate,
-    string? DepartmentCode);
+    string? DepartmentCode,
+    string? RegistrationAddress = null,
+    string? ActualAddress = null);
 
 public sealed record PassportDataResponse(
     string Series,
     string Number,
     string IssuedBy,
     DateOnly IssueDate,
-    string DepartmentCode)
+    string DepartmentCode,
+    string? RegistrationAddress,
+    string? ActualAddress)
 {
     public static PassportDataResponse FromModel(PassportData data)
-        => new(data.Series, data.Number, data.IssuedBy, data.IssueDate, data.DepartmentCode);
+        => new(
+            data.Series,
+            data.Number,
+            data.IssuedBy,
+            data.IssueDate,
+            data.DepartmentCode,
+            data.RegistrationAddress,
+            data.ActualAddress);
 }
 
 public sealed record UserPassportResponse(

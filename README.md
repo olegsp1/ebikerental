@@ -60,6 +60,9 @@ frontend/Caddyfile       SPA + proxy /api и /health, авто-HTTPS для до
    API: `http://localhost:5080`, OpenAPI в Development:
    `http://localhost:5080/openapi/v1.json`.
 
+   Для генерации договора нужен установленный Chrome, Chromium или Edge. Путь можно
+   задать переменной `CONTRACT_BROWSER_PATH` (или `PUPPETEER_EXECUTABLE_PATH`).
+
 3. Запустить frontend:
 
    ```powershell
@@ -103,8 +106,10 @@ frontend/Caddyfile       SPA + proxy /api и /health, авто-HTTPS для до
 `ebikerental-prod_postgres_data`, сертификаты Caddy — в `ebikerental-prod_caddy_data`.
 
 1. Установите Docker Engine с плагином Compose v2 и скопируйте репозиторий на VPS.
-   В корне репозитория должен быть шаблон договора
-   `Договор проката велосипеда — шаблон.pdf`: он встраивается в сборку API.
+   Шаблон договора/акта `backend/src/EBikeRental.Infrastructure/Documents/contract-template.html`
+   встраивается в сборку API, заполняется данными и конвертируется в PDF через
+   headless Chromium (PuppeteerSharp). Образ API устанавливает Chromium и шрифты;
+   отдельный PDF в корне репозитория не нужен.
 
 2. Создайте `.env.prod` и заполните секреты:
 
@@ -244,6 +249,34 @@ npm run build
     docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1
   ```
 
+- Для БД, созданной до появления склада аккумуляторов, примените миграцию
+  (создаёт `batteries` и `rental_batteries`):
+
+  ```powershell
+  Get-Content -Raw db/migrations/20261221_add_batteries.sql |
+    docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1
+  ```
+
+- Для БД, созданной до появления полей зарядного устройства у велосипеда,
+  примените миграцию (добавляет `bikes.charger` и `bikes.charger_value_kop`):
+
+  ```powershell
+  Get-Content -Raw db/migrations/20261221_add_bike_charger.sql |
+    docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1
+  ```
+
+- Для БД, созданной до появления оценочной стоимости и штрафов за потерю,
+  примените миграцию (добавляет `bikes.value_kop`, `bikes.loss_penalty_kop`,
+  `batteries.loss_penalty_kop` и `rental_batteries.loss_penalty_kop`):
+
+  ```powershell
+  Get-Content -Raw db/migrations/20261221_add_bike_value_and_loss_penalties.sql |
+    docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1
+  ```
+
+- Для БД, созданной до появления необязательной цены без скидки, примените
+  миграцию `db/migrations/20261220_add_bike_price_without_discount.sql`.
+
 - Сбросить локальную БД и применить схему заново:
 
   ```powershell
@@ -278,6 +311,10 @@ npm run build
 | PATCH | `/api/admin/bikes/{id}/status` | изменить статус/доступность велосипеда (главный админ) |
 | DELETE | `/api/admin/bikes/{id}` | удалить велосипед без аренд (главный админ) |
 | POST | `/api/admin/bikes/{id}/photos` | загрузить фото велосипеда (главный админ) |
+| GET | `/api/admin/batteries` | список аккумуляторов (`?activeOnly=true` — только доступные; любой админ) |
+| POST | `/api/admin/batteries` | добавить аккумулятор (главный админ) |
+| PUT | `/api/admin/batteries/{id}` | обновить аккумулятор (главный админ) |
+| DELETE | `/api/admin/batteries/{id}` | удалить аккумулятор без сделок (главный админ) |
 | GET | `/api/admin/users` | поиск пользователей для подписания и паспортных данных (роль `admin`) |
 | GET | `/api/admin/users/{id}/passport` | расшифрованные паспортные данные клиента (любой админ) |
 | PUT | `/api/admin/users/{id}/passport` | сохранить паспортные данные клиента в зашифрованном виде (любой админ) |
@@ -344,13 +381,14 @@ npm run build
   `/admin` через `GET /api/admin/bike-requests`; заявку можно удалить кнопкой
   «Удалить» (`DELETE /api/admin/bike-requests/{id}`).
 - Администратор (главный или `manager`) выбирает клиента, свободный велосипед, дату
-  начала и срок в днях. Менеджеры оформляют сделки, проверяют договоры и отправляют
-  их на подпись; управление парком велосипедов и администраторами остаётся у главного
-  администратора.
+  начала, срок в днях и при необходимости аккумуляторы. Менеджеры оформляют сделки,
+  проверяют договоры и отправляют их на подпись; управление парком велосипедов,
+  аккумуляторами и администраторами остаётся у главного администратора.
 - API создаёт аренду со статусом `active` (велосипед резервируется через
   `uq_active_rental_bike`), черновик договора в `signable_documents` и платёж
-  `pending` в `payments`. Сумма — `daily_price_kop × дни` в копейках; цена за сутки и
-  залог фиксируются в снимке аренды.
+  `pending` в `payments`. Сумма — `(daily_price_kop велосипеда + сумма
+  daily_price_kop выбранных аккумуляторов) × дни` в копейках; цена за сутки, залог
+  и снимок выбранных аккумуляторов фиксируются в аренде.
 - `ITBankClient` инициирует платёж в Т-Банке (`Init`), сохраняет `provider_tx_id` и
   `payment_url`. QR-код генерируется на сервере из ссылки (`QRCoder`) и отдаётся как
   `data:image/png;base64,...`; ссылка и QR доступны и менеджеру, и клиенту в личном
@@ -376,13 +414,22 @@ npm run build
 - Реквизиты для договора задаются в `Rentals__SettlementRequisites`. Серия и номер
   паспорта подставляются в шаблон из зашифрованных данных клиента (см. «Паспортные
   данные»); если они не заполнены, в договоре остаются прочерки.
+- Акт приёма-передачи печатает марку велосипеда, инвентарный номер как модель,
+  номер рамы, выбранные аккумуляторы с их оценочной стоимостью, зарядное устройство
+  и его стоимость из полей велосипеда (`bikes.charger`, `bikes.charger_value_kop`).
+  Оценочная стоимость велосипеда (`bikes.value_kop`) и штраф в случае его потери
+  (`bikes.loss_penalty_kop`) задаются в карточке велосипеда, а штраф в случае потери
+  аккумулятора (`batteries.loss_penalty_kop`) — в карточке аккумулятора и
+  снимке `rental_batteries`. Годовая сумма материальной ответственности остаётся
+  в `Rentals:MaterialLiabilityYearKop`. Нулевые суммы печатаются как прочерк; все
+  суммы хранятся в копейках.
 
 ## Паспортные данные
 
 - В админ-панели (`/admin`) раздел «Паспортные данные клиента» позволяет найти
   зарегистрированного пользователя, заполнить серию и номер паспорта, дату выдачи,
-  код подразделения и кем выдан. Сохранение идёт через
-  `PUT /api/admin/users/{id}/passport`, чтение — через
+  код подразделения, кем выдан, адрес регистрации и фактическое место проживания.
+  Сохранение идёт через `PUT /api/admin/users/{id}/passport`, чтение — через
   `GET /api/admin/users/{id}/passport` (любой админ, ответы с `Cache-Control:
   no-store`).
 - Данные шифруются на backend алгоритмом AES-256-GCM и хранятся только в
