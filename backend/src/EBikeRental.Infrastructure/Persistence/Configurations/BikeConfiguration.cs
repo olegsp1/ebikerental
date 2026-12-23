@@ -14,7 +14,15 @@ public sealed class BikeConfiguration : IEntityTypeConfiguration<Bike>
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id).HasColumnName("id");
+        builder.Property(x => x.ModelId).HasColumnName("model_id").IsRequired();
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+
+        builder.HasOne(x => x.Model)
+            .WithMany(x => x.Bikes)
+            .HasForeignKey(x => x.ModelId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => x.ModelId);
         builder.Property(x => x.InventoryNo).HasColumnName("inventory_no").HasMaxLength(50).IsRequired();
         builder.Property(x => x.SerialNo).HasColumnName("serial_no").HasMaxLength(100);
 

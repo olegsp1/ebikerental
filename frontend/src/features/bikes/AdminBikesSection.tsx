@@ -5,6 +5,7 @@ import { bikesApi } from '../../api/bikes'
 import { rentalsApi } from '../../api/rentals'
 import { formatRubles, statusLabels } from './bikeDisplay'
 import { useAdminBikes } from './useBikes'
+import { useBikeModels } from './useBikeModels'
 import { useAuth } from '../auth/authContext'
 import {
   dealStatusLabel,
@@ -15,6 +16,7 @@ import type { Bike, BikeStatus, CreateBikePayload } from '../../types/bike'
 import type { RentalDeal } from '../../types/rental'
 
 interface BikeFormState {
+  modelId: string
   name: string
   inventoryNo: string
   serialNo: string
@@ -47,6 +49,7 @@ interface BikeFormState {
 }
 
 const emptyForm: BikeFormState = {
+  modelId: '',
   name: '',
   inventoryNo: '',
   serialNo: '',
@@ -90,6 +93,7 @@ function toNumberOrNull(value: string): number | null {
 
 function bikeToForm(bike: Bike): BikeFormState {
   return {
+    modelId: bike.modelId,
     name: bike.name,
     inventoryNo: bike.inventoryNo,
     serialNo: bike.serialNo ?? '',
@@ -207,6 +211,7 @@ export function AdminBikesSection() {
   const queryClient = useQueryClient()
   const { isSuperAdmin } = useAuth()
   const { data: bikes, isLoading, isError, error } = useAdminBikes(true)
+  const { data: bikeModels } = useBikeModels(true)
   const dealsQuery = useQuery({
     queryKey: ['admin-rental-deals'],
     queryFn: rentalsApi.list,
@@ -333,6 +338,7 @@ export function AdminBikesSection() {
     event.preventDefault()
 
     const payload: CreateBikePayload = {
+      modelId: form.modelId,
       name: form.name,
       inventoryNo: form.inventoryNo,
       serialNo: form.serialNo || null,
@@ -425,13 +431,31 @@ export function AdminBikesSection() {
             </h2>
             <p className="muted">
               Заполните характеристики и загрузите фотографии. Цены указываются в рублях,
-              в базе они хранятся в копейках.
+              в базе они хранятся в копейках. Велосипед добавляется в выбранную папку
+              модели; сами папки создаются в разделе «Папки моделей».
             </p>
           </div>
 
           <fieldset className="form-section">
             <legend>Основное</legend>
             <div className="form-grid">
+              <label>
+                Папка модели
+                <select
+                  value={form.modelId}
+                  required
+                  onChange={(event) => updateField('modelId', event.target.value)}
+                >
+                  <option value="" disabled>
+                    Выберите папку
+                  </option>
+                  {bikeModels?.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <Field
                 label="Название"
                 value={form.name}
@@ -778,6 +802,7 @@ export function AdminBikesSection() {
                 )}
                 <div className="admin-bike-row__info">
                   <strong>{bike.name}</strong>
+                  <span className="muted">Папка модели: {bike.modelName}</span>
                   <span className="muted">
                     Инв. № {bike.inventoryNo} · {formatRubles(bike.dailyPriceKop)} / день
                     {bike.dailyPriceWithoutDiscountKop != null && (

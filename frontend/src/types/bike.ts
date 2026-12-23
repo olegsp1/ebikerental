@@ -9,6 +9,8 @@ export interface BikePhoto {
 
 export interface Bike {
   id: string
+  modelId: string
+  modelName: string
   name: string
   inventoryNo: string
   serialNo: string | null
@@ -43,6 +45,7 @@ export interface Bike {
 }
 
 export interface CreateBikePayload {
+  modelId: string
   name: string
   inventoryNo: string
   serialNo?: string | null

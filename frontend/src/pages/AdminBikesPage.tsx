@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { AdminBatteriesSection } from '../features/batteries/AdminBatteriesSection'
+import { AdminBikeModelsSection } from '../features/bikes/AdminBikeModelsSection'
 import { AdminBikesSection } from '../features/bikes/AdminBikesSection'
 
 /**
@@ -14,15 +15,17 @@ export function AdminBikesPage() {
           <p className="eyebrow">Администрирование</p>
           <h1>Велосипеды в системе</h1>
           <p className="muted">
-            Редактируйте карточки, меняйте статус и удаляйте велосипеды без аренд.
-            Здесь же видно, кто и на какие даты арендует велосипед, и ведётся склад
-            аккумуляторов.
+            Создавайте папки моделей для каталога, редактируйте карточки, меняйте статус
+            и удаляйте велосипеды без аренд. Здесь же видно, кто и на какие даты арендует
+            велосипед, и ведётся склад аккумуляторов.
           </p>
         </div>
         <Link className="button button--ghost" to="/admin">
           ← В админку
         </Link>
       </div>
+
+      <AdminBikeModelsSection />
 
       <AdminBikesSection />
 

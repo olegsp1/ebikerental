@@ -31,8 +31,8 @@ function groupBikesByModel(bikes: Bike[]): BikeModelGroup[] {
   const groups = new Map<string, BikeModelGroup>()
 
   for (const bike of bikes) {
-    const name = bike.name.trim() || 'Без названия'
-    const key = name.toLocaleLowerCase('ru')
+    const key = bike.modelId
+    const name = bike.modelName.trim() || 'Без названия'
     const group = groups.get(key)
     if (group) {
       group.bikes.push(bike)
@@ -44,7 +44,11 @@ function groupBikesByModel(bikes: Bike[]): BikeModelGroup[] {
   return [...groups.values()].sort((a, b) => {
     const aHasAvailable = a.bikes.some((bike) => bike.status === 'available') ? 0 : 1
     const bHasAvailable = b.bikes.some((bike) => bike.status === 'available') ? 0 : 1
-    return aHasAvailable - bHasAvailable || a.name.localeCompare(b.name, 'ru')
+    return (
+      aHasAvailable - bHasAvailable ||
+      a.name.localeCompare(b.name, 'ru') ||
+      a.key.localeCompare(b.key)
+    )
   })
 }
 

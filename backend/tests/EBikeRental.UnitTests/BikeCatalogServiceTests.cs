@@ -7,14 +7,17 @@ namespace EBikeRental.UnitTests;
 
 public sealed class BikeCatalogServiceTests
 {
+    private static readonly Guid TestModelId = Guid.NewGuid();
+
     [Fact]
     public async Task CreateAsync_PersistsBikeAsAvailable()
     {
         var repository = new FakeBikeRepository();
-        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+        var service = new BikeCatalogService(repository, new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var bike = await service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "  City e-bike  ",
             InventoryNo = " EB-0001 ",
             DailyPriceKop = 350_000,
@@ -30,13 +33,31 @@ public sealed class BikeCatalogServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_RejectsUnknownModelFolder()
+    {
+        var service = new BikeCatalogService(
+            new FakeBikeRepository(),
+            new FakePhotoStorage(),
+            new FakeBikeModelRepository { ModelExists = false });
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(new CreateBikeCommand
+        {
+            ModelId = TestModelId,
+            Name = "City e-bike",
+            InventoryNo = "EB-0011",
+            DailyPriceKop = 350_000
+        }));
+    }
+
+    [Fact]
     public async Task CreateAsync_PersistsProductCardFields()
     {
         var repository = new FakeBikeRepository();
-        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+        var service = new BikeCatalogService(repository, new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var bike = await service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0002",
             DailyPriceKop = 350_000,
@@ -58,10 +79,11 @@ public sealed class BikeCatalogServiceTests
     public async Task CreateAsync_PersistsChargerFields()
     {
         var repository = new FakeBikeRepository();
-        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+        var service = new BikeCatalogService(repository, new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var bike = await service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0006",
             DailyPriceKop = 350_000,
@@ -76,10 +98,11 @@ public sealed class BikeCatalogServiceTests
     [Fact]
     public async Task CreateAsync_RejectsNegativeChargerValue()
     {
-        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage(), new FakeBikeModelRepository());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0007",
             DailyPriceKop = 350_000,
@@ -91,10 +114,11 @@ public sealed class BikeCatalogServiceTests
     public async Task CreateAsync_PersistsValueAndLossPenalty()
     {
         var repository = new FakeBikeRepository();
-        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+        var service = new BikeCatalogService(repository, new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var bike = await service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0008",
             DailyPriceKop = 350_000,
@@ -109,10 +133,11 @@ public sealed class BikeCatalogServiceTests
     [Fact]
     public async Task CreateAsync_RejectsNegativeValueOrLossPenalty()
     {
-        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage(), new FakeBikeModelRepository());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0009",
             DailyPriceKop = 350_000,
@@ -121,6 +146,7 @@ public sealed class BikeCatalogServiceTests
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0010",
             DailyPriceKop = 350_000,
@@ -131,10 +157,11 @@ public sealed class BikeCatalogServiceTests
     [Fact]
     public async Task CreateAsync_RejectsNonPositiveDailyPrice()
     {
-        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage(), new FakeBikeModelRepository());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0001",
             DailyPriceKop = 0
@@ -145,10 +172,11 @@ public sealed class BikeCatalogServiceTests
     public async Task CreateAsync_PersistsDailyPriceWithoutDiscount()
     {
         var repository = new FakeBikeRepository();
-        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+        var service = new BikeCatalogService(repository, new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var bike = await service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0003",
             DailyPriceKop = 250_000,
@@ -162,10 +190,11 @@ public sealed class BikeCatalogServiceTests
     [Fact]
     public async Task CreateAsync_RejectsPriceWithoutDiscountNotGreaterThanDailyPrice()
     {
-        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage(), new FakeBikeModelRepository());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0004",
             DailyPriceKop = 350_000,
@@ -176,10 +205,11 @@ public sealed class BikeCatalogServiceTests
     [Fact]
     public async Task CreateAsync_RejectsNonPositivePriceWithoutDiscount()
     {
-        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage(), new FakeBikeModelRepository());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.CreateAsync(new CreateBikeCommand
         {
+            ModelId = TestModelId,
             Name = "City e-bike",
             InventoryNo = "EB-0005",
             DailyPriceKop = 350_000,
@@ -198,7 +228,7 @@ public sealed class BikeCatalogServiceTests
             DailyPriceKop = 350_000
         };
         var repository = new FakeBikeRepository { Existing = bike };
-        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+        var service = new BikeCatalogService(repository, new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var updated = await service.UpdateStatusAsync(bike.Id, BikeStatus.Service);
 
@@ -217,7 +247,7 @@ public sealed class BikeCatalogServiceTests
             InventoryNo = "EB-0001"
         };
         var repository = new FakeBikeRepository { Existing = bike, HasRentals = true };
-        var service = new BikeCatalogService(repository, new FakePhotoStorage());
+        var service = new BikeCatalogService(repository, new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var result = await service.DeleteAsync(bike.Id);
 
@@ -244,7 +274,7 @@ public sealed class BikeCatalogServiceTests
         });
         var repository = new FakeBikeRepository { Existing = bike };
         var photoStorage = new FakePhotoStorage();
-        var service = new BikeCatalogService(repository, photoStorage);
+        var service = new BikeCatalogService(repository, photoStorage, new FakeBikeModelRepository());
 
         var result = await service.DeleteAsync(bike.Id);
 
@@ -257,7 +287,7 @@ public sealed class BikeCatalogServiceTests
     [Fact]
     public async Task AddPhotoAsync_ReturnsNullForUnknownBike()
     {
-        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage());
+        var service = new BikeCatalogService(new FakeBikeRepository(), new FakePhotoStorage(), new FakeBikeModelRepository());
 
         var photo = await service.AddPhotoAsync(
             Guid.NewGuid(),
@@ -324,6 +354,36 @@ public sealed class BikeCatalogServiceTests
             Saved = true;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class FakeBikeModelRepository : IBikeModelRepository
+    {
+        public bool ModelExists { get; set; } = true;
+
+        public Task<IReadOnlyList<BikeModel>> GetAllAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<BikeModel>>([]);
+
+        public Task<BikeModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+            => Task.FromResult<BikeModel?>(null);
+
+        public Task<BikeModel?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+            => Task.FromResult<BikeModel?>(null);
+
+        public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default)
+            => Task.FromResult(ModelExists);
+
+        public Task AddAsync(BikeModel model, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public void Remove(BikeModel model)
+        {
+        }
+
+        public Task<bool> HasBikesAsync(Guid modelId, CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private sealed class FakePhotoStorage : IPhotoStorage

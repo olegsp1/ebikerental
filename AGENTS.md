@@ -49,6 +49,9 @@
   `bikes.loss_penalty_kop`, `batteries.loss_penalty_kop` and
   `rental_batteries.loss_penalty_kop`) to an existing DB:
   `Get-Content -Raw db/migrations/20261221_add_bike_value_and_loss_penalties.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the bike-models migration (adds `bike_models`, assigns each existing bike
+  its own folder, makes `bikes.model_id` NOT NULL) to an existing DB:
+  `Get-Content -Raw db/migrations/20261223_add_bike_models.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -222,7 +225,9 @@
 - Keep amounts in kopecks in data/types; format rubles only when rendering.
 - Add routes in `src/app/router.tsx`, screens in `src/pages`, reusable domain components
   in `src/features/<feature>`. The model catalog lives on the home page (`/`, with
-  `?model=` selecting a model group). Bike cards use `photos[0]` as the cover and link to the
+  `?model=` selecting an explicit model folder by ID). Catalog folders are separate
+  `bike_models` records managed on `/admin/bikes` (`AdminBikeModelsSection.tsx`), not
+  derived by merging bike names; each bike stores `modelId`. Bike cards use `photos[0]` as the cover and link to the
   detail route `/bikes/:id`; the detail page shows the gallery, all specifications and
   the acquiring product-card fields. Seller requisites live in the site footer
   (`src/features/shop/ShopFooter.tsx`), not on the product card.
@@ -233,10 +238,12 @@
   `RequireAuth`; do not read tokens directly in components.
 - Admin fleet management lives on the separate `/admin/bikes` page
   (`src/pages/AdminBikesPage.tsx` + `src/features/bikes/AdminBikesSection.tsx`): any
-  admin can read bikes and their rentals (renter, dates, history from
-  `/api/admin/rental-deals`); editing bike data/photos, changing status via
+  admin can read bikes, bike model folders and their rentals (renter, dates, history from
+  `/api/admin/rental-deals`); creating/renaming/deleting folders via
+  `/api/admin/bike-models`, editing bike data/photos, changing status via
   `PATCH /api/admin/bikes/{id}/status`, and deleting via `DELETE /api/admin/bikes/{id}`
-  remain `super_admin`. Bike statuses are `available`, `rented` and `service`; bikes with
+  remain `super_admin`. A folder containing bikes cannot be deleted (409). Bike statuses
+  are `available`, `rented` and `service`; bikes with
   rental history cannot be deleted (409). The link to this page is in `AdminPage.tsx`; the main admin page
   itself no longer embeds the bike form/list.
 - Admin document signing is rendered by `src/features/documents/AdminDocumentsSection.tsx`
@@ -266,6 +273,9 @@
   `bikes.daily_price_without_discount_kop` is an optional old price shown struck through
   when it is set and must be greater than `daily_price_kop`; NULL means there is no
   discount. The current price is always `daily_price_kop`.
+- `bike_models` stores manually created catalog folders (`name`, duplicate names
+  allowed, no merging by bike name). `bikes.model_id` is `NOT NULL` and references
+  `bike_models(id)` with `RESTRICT`, so a non-empty folder cannot be deleted.
 - `bike_photos` rows cascade-delete with their bike; `sort_order` controls gallery order
   (uploaded photos get the next value). The actual files are outside PostgreSQL and are
   not covered by DB backups.

@@ -69,5 +69,7 @@ public sealed class BikeRepository(AppDbContext db) : IBikeRepository
         => db.SaveChangesAsync(cancellationToken);
 
     private static IQueryable<Bike> WithPhotos(IQueryable<Bike> query)
-        => query.Include(x => x.Photos.OrderBy(photo => photo.SortOrder));
+        => query
+            .Include(x => x.Model)
+            .Include(x => x.Photos.OrderBy(photo => photo.SortOrder));
 }

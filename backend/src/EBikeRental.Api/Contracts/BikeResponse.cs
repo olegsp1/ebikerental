@@ -5,6 +5,8 @@ namespace EBikeRental.Api.Contracts;
 
 public sealed record BikeResponse(
     Guid Id,
+    Guid ModelId,
+    string ModelName,
     string Name,
     string InventoryNo,
     string? SerialNo,
@@ -39,6 +41,8 @@ public sealed record BikeResponse(
 {
     public static BikeResponse FromEntity(Bike bike) => new(
         bike.Id,
+        bike.ModelId,
+        bike.Model?.Name ?? string.Empty,
         bike.Name,
         bike.InventoryNo,
         bike.SerialNo,

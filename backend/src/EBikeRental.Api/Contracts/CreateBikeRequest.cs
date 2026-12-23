@@ -4,6 +4,7 @@ using EBikeRental.Domain.Enums;
 namespace EBikeRental.Api.Contracts;
 
 public sealed record CreateBikeRequest(
+    Guid ModelId,
     string Name,
     string InventoryNo,
     string? SerialNo,
@@ -36,6 +37,7 @@ public sealed record CreateBikeRequest(
 {
     public CreateBikeCommand ToCommand() => new()
     {
+        ModelId = ModelId,
         Name = Name,
         InventoryNo = InventoryNo,
         SerialNo = SerialNo,

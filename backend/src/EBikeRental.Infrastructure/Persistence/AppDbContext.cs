@@ -6,6 +6,7 @@ namespace EBikeRental.Infrastructure.Persistence;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<Bike> Bikes => Set<Bike>();
+    public DbSet<BikeModel> BikeModels => Set<BikeModel>();
     public DbSet<BikePhoto> BikePhotos => Set<BikePhoto>();
     public DbSet<BikeRequest> BikeRequests => Set<BikeRequest>();
     public DbSet<Battery> Batteries => Set<Battery>();

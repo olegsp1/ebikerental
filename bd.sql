@@ -95,8 +95,16 @@ CREATE TABLE user_acceptances (                              -- галочки: 
 );
 
 -- ============ Транспорт ============
+-- ============ Папки моделей каталога ============
+CREATE TABLE bike_models (
+    id                          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name                        varchar(100) NOT NULL,        -- название папки модели
+    created_at                  timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE bikes (
     id                          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    model_id                    uuid NOT NULL REFERENCES bike_models(id), -- папка модели каталога
     name                        varchar(100) NOT NULL,        -- модель / название
     inventory_no                varchar(50) NOT NULL UNIQUE,
     serial_no                   varchar(100),

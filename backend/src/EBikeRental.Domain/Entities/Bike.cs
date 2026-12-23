@@ -5,6 +5,8 @@ namespace EBikeRental.Domain.Entities;
 public sealed class Bike
 {
     public Guid Id { get; set; }
+    public Guid ModelId { get; set; }
+    public BikeModel? Model { get; set; }
     public string Name { get; set; } = string.Empty;
     public string InventoryNo { get; set; } = string.Empty;
     public string? SerialNo { get; set; }

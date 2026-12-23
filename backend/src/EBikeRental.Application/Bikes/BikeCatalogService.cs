@@ -4,7 +4,10 @@ using EBikeRental.Domain.Enums;
 
 namespace EBikeRental.Application.Bikes;
 
-public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage photos) : IBikeCatalogService
+public sealed class BikeCatalogService(
+    IBikeRepository bikes,
+    IPhotoStorage photos,
+    IBikeModelRepository models) : IBikeCatalogService
 {
     public Task<IReadOnlyList<Bike>> GetAvailableAsync(CancellationToken cancellationToken = default)
         => bikes.GetAvailableAsync(cancellationToken);
@@ -18,6 +21,7 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
     public async Task<Bike> CreateAsync(CreateBikeCommand command, CancellationToken cancellationToken = default)
     {
         Validate(command);
+        await EnsureModelExistsAsync(command.ModelId, cancellationToken);
 
         var bike = new Bike
         {
@@ -39,6 +43,7 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         CancellationToken cancellationToken = default)
     {
         Validate(command);
+        await EnsureModelExistsAsync(command.ModelId, cancellationToken);
 
         var bike = await bikes.GetByIdForUpdateAsync(id, cancellationToken);
         if (bike is null)
@@ -173,6 +178,14 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
         return content is null ? null : new BikePhotoContent(content, photo.ContentType);
     }
 
+    private async Task EnsureModelExistsAsync(Guid modelId, CancellationToken cancellationToken)
+    {
+        if (modelId == Guid.Empty || !await models.ExistsAsync(modelId, cancellationToken))
+        {
+            throw new ArgumentException("Unknown bike model folder.", nameof(modelId));
+        }
+    }
+
     private static void Validate(CreateBikeCommand command)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(command.Name);
@@ -199,6 +212,7 @@ public sealed class BikeCatalogService(IBikeRepository bikes, IPhotoStorage phot
 
     private static void Apply(Bike bike, CreateBikeCommand command)
     {
+        bike.ModelId = command.ModelId;
         bike.Name = command.Name.Trim();
         bike.InventoryNo = command.InventoryNo.Trim();
         bike.SerialNo = TrimOrNull(command.SerialNo);

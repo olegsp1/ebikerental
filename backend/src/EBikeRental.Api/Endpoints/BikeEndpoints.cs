@@ -88,9 +88,16 @@ public static class BikeEndpoints
         adminGroup.MapPost("/", async (
             CreateBikeRequest request,
             IBikeCatalogService service,
+            IBikeModelService modelService,
             CancellationToken cancellationToken) =>
         {
             var errors = Validate(request);
+            if (errors.Count == 0 &&
+                await modelService.GetByIdAsync(request.ModelId, cancellationToken) is null)
+            {
+                errors["modelId"] = ["Unknown bike model folder."];
+            }
+
             if (errors.Count > 0)
             {
                 return Results.ValidationProblem(errors);
@@ -108,9 +115,16 @@ public static class BikeEndpoints
             Guid id,
             CreateBikeRequest request,
             IBikeCatalogService service,
+            IBikeModelService modelService,
             CancellationToken cancellationToken) =>
         {
             var errors = Validate(request);
+            if (errors.Count == 0 &&
+                await modelService.GetByIdAsync(request.ModelId, cancellationToken) is null)
+            {
+                errors["modelId"] = ["Unknown bike model folder."];
+            }
+
             if (errors.Count > 0)
             {
                 return Results.ValidationProblem(errors);
@@ -249,6 +263,11 @@ public static class BikeEndpoints
     private static Dictionary<string, string[]> Validate(CreateBikeRequest request)
     {
         var errors = new Dictionary<string, string[]>();
+
+        if (request.ModelId == Guid.Empty)
+        {
+            errors["modelId"] = ["Model folder is required."];
+        }
 
         if (string.IsNullOrWhiteSpace(request.Name))
         {

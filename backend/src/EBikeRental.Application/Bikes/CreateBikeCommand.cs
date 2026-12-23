@@ -4,6 +4,7 @@ namespace EBikeRental.Application.Bikes;
 
 public sealed record CreateBikeCommand
 {
+    public Guid ModelId { get; init; }
     public required string Name { get; init; }
     public required string InventoryNo { get; init; }
     public string? SerialNo { get; init; }

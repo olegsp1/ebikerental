@@ -40,6 +40,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IBikeCatalogService, BikeCatalogService>();
+builder.Services.AddScoped<IBikeModelService, BikeModelService>();
 builder.Services.AddScoped<IBatteryService, BatteryService>();
 builder.Services.AddScoped<IBikeRequestService, BikeRequestService>();
 builder.Services.AddScoped<PhoneAuthService>();
@@ -185,6 +186,7 @@ app.UseAuthorization();
 
 app.MapHealthEndpoints();
 app.MapBikeEndpoints();
+app.MapBikeModelEndpoints();
 app.MapBatteryEndpoints();
 app.MapShopEndpoints();
 app.MapAuthEndpoints();
