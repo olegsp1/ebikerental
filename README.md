@@ -108,7 +108,7 @@ frontend/Caddyfile       SPA + proxy /api и /health, авто-HTTPS для до
 1. Установите Docker Engine с плагином Compose v2 и скопируйте репозиторий на VPS.
    Шаблон договора/акта `backend/src/EBikeRental.Infrastructure/Documents/contract-template.html`
    встраивается в сборку API, заполняется данными и конвертируется в PDF через
-   headless Chromium (PuppeteerSharp). Образ API устанавливает Chromium и шрифты;
+   headless Chrome (PuppeteerSharp). Образ API устанавливает Google Chrome и шрифты;
    отдельный PDF в корне репозитория не нужен.
 
 2. Создайте `.env.prod` и заполните секреты:

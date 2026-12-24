@@ -21,14 +21,20 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_EnableDiagnostics=0
 
-# curl is only needed for the container healthcheck. Chromium renders the HTML
-# contract template to PDF; the fonts cover Cyrillic and Arial-compatible metrics.
+# curl is only needed for the container healthcheck. Google Chrome renders the HTML
+# contract template to PDF; Ubuntu 24.04's `chromium` package is only a snap shim
+# that cannot run in a container, so install the official .deb instead. The fonts
+# cover Cyrillic and Arial-compatible metrics.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
+        ca-certificates \
         curl \
-        chromium \
         fonts-liberation \
         fonts-dejavu-core \
+    && curl -fsSL -o /tmp/google-chrome.deb \
+        https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
+    && apt-get install -y --no-install-recommends /tmp/google-chrome.deb \
+    && rm -f /tmp/google-chrome.deb \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build --chown=app:app /app/publish ./

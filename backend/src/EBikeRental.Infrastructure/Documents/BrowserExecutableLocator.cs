@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace EBikeRental.Infrastructure.Documents;
 
 internal static class BrowserExecutableLocator
@@ -22,7 +24,7 @@ internal static class BrowserExecutableLocator
 
         foreach (var candidate in Candidates())
         {
-            if (File.Exists(candidate))
+            if (File.Exists(candidate) && !IsSnapWrapper(candidate))
             {
                 return candidate;
             }
@@ -80,10 +82,40 @@ internal static class BrowserExecutableLocator
             yield break;
         }
 
+        yield return "/usr/bin/google-chrome-stable";
+        yield return "/usr/bin/google-chrome";
         yield return "/usr/bin/chromium";
         yield return "/usr/bin/chromium-browser";
-        yield return "/usr/bin/google-chrome";
-        yield return "/usr/bin/google-chrome-stable";
         yield return "/usr/bin/microsoft-edge";
+    }
+
+    private static bool IsSnapWrapper(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return false;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var buffer = new byte[4096];
+            var read = stream.Read(buffer, 0, buffer.Length);
+            if (read < 2 || buffer[0] != (byte)'#' || buffer[1] != (byte)'!')
+            {
+                return false;
+            }
+
+            var text = Encoding.ASCII.GetString(buffer, 0, read);
+            return text.Contains("snap", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }

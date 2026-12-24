@@ -439,40 +439,63 @@ export function AdminRentalDealsSection() {
           const awaitingReview = isAwaitingContractReview(deal)
 
           return (
-            <article key={deal.id} className="rental-deal-row">
-              <div className="rental-deal-row__info">
-                <strong>
-                  {deal.userFullName || 'Без имени'} · {deal.userPhone}
-                </strong>
-                <span className="muted">
-                  {deal.bikeName} · инв. № {deal.bikeInventoryNo} ·{' '}
-                  {formatDateOnly(deal.periodStart)} — {formatDateOnly(deal.periodEnd)} ·{' '}
-                  {formatRubles(deal.amountKop)}
-                </span>
-                {deal.batteries.length > 0 && (
-                  <span className="muted">
-                    Аккумуляторы:{' '}
-                    {deal.batteries
-                      .map((battery) => `${battery.brand} ${battery.model}`)
-                      .join(', ')}{' '}
-                    · {formatRubles(deal.batteriesDailyPriceKop)} / день
-                  </span>
-                )}
-                <span className="muted">
-                  Оплата:{' '}
-                  <span className={statusBadgeClass(deal.paymentStatus)}>
-                    {paymentStatusLabel(deal.paymentStatus)}
-                  </span>{' '}
-                  · Договор:{' '}
-                  <span className={statusBadgeClass(adminContractStatusKey(deal))}>
-                    {adminContractStatusLabel(deal)}
-                  </span>
+            <article key={deal.id} className="rental-deal-row rental-deal-row--admin">
+              <div className="rental-deal-row__header">
+                <div className="rental-deal-row__customer">
+                  <strong>{deal.userFullName || 'Без имени'}</strong>
+                  <span className="muted">{deal.userPhone}</span>
+                </div>
+                <span className={statusBadgeClass(deal.status)}>
+                  {dealStatusLabel(deal.status)}
                 </span>
               </div>
 
-              <span className={statusBadgeClass(deal.status)}>
-                {dealStatusLabel(deal.status)}
-              </span>
+              <div className="rental-deal-row__fields">
+                <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Велосипед</span>
+                  <span>
+                    {deal.bikeName} · инв. № {deal.bikeInventoryNo}
+                  </span>
+                </div>
+                <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Период аренды</span>
+                  <span>
+                    {formatDateOnly(deal.periodStart)} —{' '}
+                    {formatDateOnly(deal.periodEnd)} · {deal.days} сут.
+                  </span>
+                </div>
+                <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Сумма</span>
+                  <span>{formatRubles(deal.amountKop)}</span>
+                </div>
+                <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Оплата</span>
+                  <span>
+                    <span className={statusBadgeClass(deal.paymentStatus)}>
+                      {paymentStatusLabel(deal.paymentStatus)}
+                    </span>
+                  </span>
+                </div>
+                <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Договор</span>
+                  <span>
+                    <span className={statusBadgeClass(adminContractStatusKey(deal))}>
+                      {adminContractStatusLabel(deal)}
+                    </span>
+                  </span>
+                </div>
+                {deal.batteries.length > 0 && (
+                  <div className="rental-deal-field rental-deal-field--wide">
+                    <span className="rental-deal-field__label">Аккумуляторы</span>
+                    <span>
+                      {deal.batteries
+                        .map((battery) => `${battery.brand} ${battery.model}`)
+                        .join(', ')}{' '}
+                      · {formatRubles(deal.batteriesDailyPriceKop)} / день
+                    </span>
+                  </div>
+                )}
+              </div>
 
               <div className="rental-deal-row__actions">
                 <button

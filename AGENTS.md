@@ -65,7 +65,7 @@
   secrets, then
   `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`.
   `backend/Dockerfile` builds from the repository root because the rental contract
-  HTML template is embedded at build time; the production image also installs Chromium
+  HTML template is embedded at build time; the production image also installs Google Chrome
   and fonts so the API can convert the filled template to PDF. `frontend/Dockerfile` + `frontend/Caddyfile`
   serve the SPA and proxy `/api` and `/health` to the API. The compose project is
   `ebikerental-prod`, so its networks/volumes never collide with the dev stack. Only the
