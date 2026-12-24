@@ -416,7 +416,10 @@ npm run build
   возвращает `409`, если он уже подтверждён (возврат средств не реализован).
 - Для Т-Банка задайте `TBank__TerminalKey`, `TBank__Password`, `TBank__BaseUrl` и
   (опционально) `TBank__NotificationUrl`/`SuccessUrl`/`FailUrl`. `TBank__Password` —
-  пароль терминала, не API-ключ. Без настроек платёж вернёт `502`.
+  пароль терминала, не API-ключ. Без настроек платёж вернёт `502`. Сертификат
+  `securepay.tinkoff.ru` выпущен под Russian Trusted Root CA, поэтому production-образ
+  API добавляет `backend/certs/russian_trusted_root_ca.crt` в системное хранилище
+  доверенных сертификатов при сборке.
 - В Development включён `TBank:SandboxEmulator`: он выдаёт локальную ссылку на оплату
   и никогда не подтверждает платёж сам. Ссылка ведёт на страницу-эмулятор
   `GET /api/dev/payments/{orderId}` (адрес задаётся `TBank:EmulatorPaymentUrlBase`,

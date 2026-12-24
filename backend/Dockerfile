@@ -21,6 +21,10 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_EnableDiagnostics=0
 
+# T-Bank's payment gateway uses a certificate chain anchored in the Russian
+# Trusted Root CA, which is not shipped by Ubuntu's ca-certificates package.
+COPY backend/certs/russian_trusted_root_ca.crt /usr/local/share/ca-certificates/russian_trusted_root_ca.crt
+
 # curl is only needed for the container healthcheck. Google Chrome renders the HTML
 # contract template to PDF; Ubuntu 24.04's `chromium` package is only a snap shim
 # that cannot run in a container, so install the official .deb instead. The fonts
@@ -31,6 +35,7 @@ RUN apt-get update \
         curl \
         fonts-liberation \
         fonts-dejavu-core \
+    && update-ca-certificates \
     && curl -fsSL -o /tmp/google-chrome.deb \
         https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
     && apt-get install -y --no-install-recommends /tmp/google-chrome.deb \
