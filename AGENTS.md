@@ -193,8 +193,15 @@
   advances `next_payment_due`; a failed renewal is recorded and does not extend the
   rental. `POST /api/admin/rental-deals/{id}/finish` accepts actual return date/time,
   return condition and damage description, creates/submits the return act (kind
-  `return_act`), stops recurring payments, marks the rental `finished` and frees the
-  bike. `/api/admin/rental-deals` accepts any admin (main administrator or `manager`);
+  `return_act`) and pauses recurring payments while the rental stays `active` and the
+  bike stays `rented` (a second finish returns `409`). Only when the return act is
+  signed does refresh/poller mark the rental `finished`, set `ended_at`, clear
+  `next_payment_due` and free the bike. If the return act stays unsigned longer than
+  `Rentals:ReturnActSigningTimeoutMinutes` (default `60`), the document is expired and
+  the return act row is removed, so the rental continues with recurring payments; the
+  admin can start the return flow again. Cancel is rejected while an active rental has
+  a return act.
+  `/api/admin/rental-deals` accepts any admin (main administrator or `manager`);
   `/api/account/rental-deals` is `customer` and mirrors the payment link + QR and
   document statuses. `cancel` is allowed only before any succeeded payment: it
   re-checks `GetState` and returns `409` when a payment is already confirmed (refunds
@@ -281,7 +288,9 @@
   `src/types/rental.ts`; the shared payment/signing/renewal block is
   `RentalPaymentPanel.tsx`. The admin list shows framework/handover/return document
   buttons and a «Закончить аренду» form that posts actual return date/time, condition
-  and damage description to `POST /api/admin/rental-deals/{id}/finish`.
+  and damage description to `POST /api/admin/rental-deals/{id}/finish`. While the return
+  act awaits signing, the deal remains `active`, the UI labels autocontinuation as
+  paused, and the finish button is hidden until the act is signed or expires.
 
 ## Database invariants worth remembering
 
@@ -318,7 +327,10 @@
   NULL until the initial payment succeeds (or after finish/cancel).
 - `rental_acts` has one row per `(rental_id, act_type)` (`handover`, `return`); the return
   row stores `actual_return_date`, `actual_return_time`, `return_condition`,
-  `damage_description` and the `document_id` of the generated return act.
+  `damage_description` and the `document_id` of the generated return act. An unsigned
+  return act that times out (1 hour by default) is removed from `rental_acts`; its
+  `signable_documents` row is marked `expired` (documents with signing events are kept
+  for audit) and a later finish creates a fresh return act/document.
 - `payments.rental_id` and `payments.user_id` are `NOT NULL`; create the rental before the
   payment. `payments.payment_url` stores the acquiring link, `paid_at` the confirmation
   time. `payments.kind` only allows `daily`, `deposit_hold`, `deposit_release`, `refund`,
@@ -328,7 +340,9 @@
   full daily price. `payment_methods.token` stores the T-Bank `RebillId` (never a card
   number); `payments.method_id` links a payment to that saved method.
 - Bikes are reserved by setting `bikes.status='rented'`; cancel, initial-payment failure
-  or finish returns them to `available` and sets `ended_at` on the rental/finish.
+  or a signed return act finishes the rental, returns the bike to `available` and sets
+  `ended_at`. While the return act is pending the bike stays `rented` and the rental
+  stays `active`.
 - `signable_documents.file_key`/`content_hash` become immutable after `draft`;
   `document_signatures` and `signing_events` are append-only triggers.
 - `admin_accounts.login` is stored lowercase and unique; `password_hash` is PBKDF2.

@@ -30,6 +30,9 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         CancellationToken cancellationToken = default)
         => db.RentalActs.AddAsync(act, cancellationToken).AsTask();
 
+    public void RemoveRentalAct(RentalAct act)
+        => db.RentalActs.Remove(act);
+
     public Task AddPaymentAsync(
         Payment payment,
         CancellationToken cancellationToken = default)
@@ -154,7 +157,9 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
                 rental.ContractDocument.Status == DocumentStatus.Pending ||
                 rental.Acts.Any(act =>
                     act.Document != null &&
-                    act.Document.Status == DocumentStatus.Pending) ||
+                    (act.Document.Status == DocumentStatus.Pending ||
+                     (act.ActType == ActType.Return &&
+                      act.Document.Status != DocumentStatus.Signed))) ||
                 (rental.Status == RentalStatus.Active &&
                  rental.NextPaymentDue == null &&
                  rental.ContractDocument.Status == DocumentStatus.Signed &&
@@ -177,6 +182,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
                 rental.Status == RentalStatus.Active &&
                 rental.NextPaymentDue != null &&
                 rental.NextPaymentDue <= today &&
+                !rental.Acts.Any(act => act.ActType == ActType.Return) &&
                 rental.ContractDocument.Status == DocumentStatus.Signed &&
                 rental.Acts.Any(act =>
                     act.ActType == ActType.Handover &&

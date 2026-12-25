@@ -693,11 +693,11 @@ public sealed class RentalDealServiceTests
             "unit-test");
 
         Assert.NotNull(result);
-        Assert.Equal(RentalStatus.Finished, rental.Status);
-        Assert.Equal(Now, rental.EndedAt);
-        Assert.Null(rental.NextPaymentDue);
-        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
-        Assert.Equal("finished", result!.Status);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Null(rental.EndedAt);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+        Assert.Equal("active", result!.Status);
         Assert.Equal("pending", result.ReturnDocumentStatus);
         Assert.False(result.ReturnDocumentSigned);
         Assert.Equal(new DateOnly(2026, 12, 5), result.ActualReturnDate);
@@ -730,9 +730,29 @@ public sealed class RentalDealServiceTests
         Assert.EndsWith("/АС", data.ReturnActNumber);
         Assert.EndsWith("/АП", data.HandoverActNumber);
 
+        var refreshed = await fixture.Service.RefreshAsync(rental.Id);
+        Assert.NotNull(refreshed);
+        Assert.Equal("active", refreshed!.Status);
+        Assert.Equal("pending", refreshed.ReturnDocumentStatus);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+        Assert.Equal(0, fixture.TBank.ChargeCalls);
+
         var renewals = await fixture.Service.ProcessDueRenewalsAsync();
         Assert.Equal(0, renewals.Checked);
         Assert.Equal(0, fixture.TBank.ChargeCalls);
+
+        var duplicate = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 12, 5),
+                    new TimeOnly(14, 30),
+                    "Повторно",
+                    ""),
+                null,
+                null));
+        Assert.Equal("return_act_pending", duplicate.Code);
     }
 
     [Fact]
@@ -846,16 +866,89 @@ public sealed class RentalDealServiceTests
             null,
             null);
         Assert.NotNull(finished);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+        var returnDocument = Assert.Single(
+            fixture.Documents.Documents,
+            document => document.Kind == DocumentKind.ReturnAct);
+        returnDocument.CreatedAt = Now.AddHours(-2);
         fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
 
         var result = await fixture.Service.RefreshAsync(rental.Id);
 
         Assert.NotNull(result);
-        Assert.Equal("signed", result!.ReturnDocumentStatus);
+        Assert.Equal("finished", result!.Status);
+        Assert.Equal("signed", result.ReturnDocumentStatus);
         Assert.True(result.ReturnDocumentSigned);
         Assert.Equal(1, fixture.Documents.RefreshCalls);
+        Assert.Empty(fixture.Documents.ExpiredDocumentIds);
         Assert.Equal(RentalStatus.Finished, rental.Status);
+        Assert.Equal(Now, rental.EndedAt);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
         Assert.Equal(0, fixture.TBank.ChargeCalls);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_DeletesUnsignedReturnActAfterOneHourAndKeepsRentalActive()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        var finished = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 5),
+                new TimeOnly(14, 30),
+                "Без повреждений",
+                ""),
+            null,
+            null);
+        Assert.NotNull(finished);
+        var returnAct = Assert.Single(rental.Acts, act => act.ActType == ActType.Return);
+        var returnDocument = Assert.Single(
+            fixture.Documents.Documents,
+            document => document.Kind == DocumentKind.ReturnAct);
+        returnDocument.CreatedAt = Now.AddMinutes(-61);
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Null(result!.ReturnDocumentId);
+        Assert.Null(result.ReturnDocumentStatus);
+        Assert.Equal("active", result.Status);
+        Assert.Contains(returnDocument.Id, fixture.Documents.ExpiredDocumentIds);
+        Assert.Equal(DocumentStatus.Expired, returnDocument.Status);
+        Assert.Contains(returnAct, fixture.Rentals.RemovedActs);
+        Assert.DoesNotContain(rental.Acts, act => act.ActType == ActType.Return);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Null(rental.EndedAt);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+
+        // Recurring charges resume once the expired return act is removed: the due
+        // renewal is charged on the same refresh and advances the next due date.
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+        var renewals = await fixture.Service.ProcessDueRenewalsAsync();
+        Assert.Equal(0, renewals.Checked);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+
+        // The admin can start the return flow again and a fresh act is created.
+        var retried = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 7),
+                new TimeOnly(10, 0),
+                "Без повреждений",
+                ""),
+            null,
+            null);
+        Assert.NotNull(retried);
+        Assert.NotNull(retried!.ReturnDocumentId);
+        Assert.NotEqual(finished!.ReturnDocumentId, retried.ReturnDocumentId);
+        Assert.Equal("pending", retried.ReturnDocumentStatus);
+        Assert.Single(rental.Acts, act => act.ActType == ActType.Return);
     }
 
     [Fact]
@@ -1223,6 +1316,7 @@ public sealed class RentalDealServiceTests
         }
 
         public List<RentalAct> AddedActs { get; } = [];
+        public List<RentalAct> RemovedActs { get; } = [];
 
         public Task AddRentalActAsync(
             RentalAct act,
@@ -1230,6 +1324,13 @@ public sealed class RentalDealServiceTests
         {
             AddedActs.Add(act);
             return Task.CompletedTask;
+        }
+
+        public void RemoveRentalAct(RentalAct act)
+        {
+            RemovedActs.Add(act);
+            var rental = Rentals.FirstOrDefault(item => item.Id == act.RentalId);
+            rental?.Acts.Remove(act);
         }
 
         public Task AddPaymentAsync(
@@ -1348,7 +1449,9 @@ public sealed class RentalDealServiceTests
                     rental.ContractDocument.Status == DocumentStatus.Pending ||
                     rental.Acts.Any(act =>
                         act.Document != null &&
-                        act.Document.Status == DocumentStatus.Pending) ||
+                        (act.Document.Status == DocumentStatus.Pending ||
+                         (act.ActType == ActType.Return &&
+                          act.Document.Status != DocumentStatus.Signed))) ||
                     (rental.Status == RentalStatus.Active &&
                      rental.NextPaymentDue == null &&
                      rental.ContractDocument.Status == DocumentStatus.Signed &&
@@ -1370,6 +1473,7 @@ public sealed class RentalDealServiceTests
                     rental.Status == RentalStatus.Active &&
                     rental.NextPaymentDue != null &&
                     rental.NextPaymentDue <= today &&
+                    !rental.Acts.Any(act => act.ActType == ActType.Return) &&
                     rental.ContractDocument.Status == DocumentStatus.Signed &&
                     rental.Acts.Any(act =>
                         act.ActType == ActType.Handover &&
@@ -1417,6 +1521,7 @@ public sealed class RentalDealServiceTests
         public byte[]? LastContent { get; private set; }
         public int SubmitCalls { get; private set; }
         public int RefreshCalls { get; private set; }
+        public List<Guid> ExpiredDocumentIds { get; } = [];
         public DocumentStatus? StatusAfterRefresh { get; set; }
 
         public Task<IReadOnlyList<UserOption>> SearchUsersAsync(
@@ -1483,6 +1588,32 @@ public sealed class RentalDealServiceTests
             }
 
             Documents.Remove(document);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> ExpirePendingAsync(
+            Guid documentId,
+            string reason,
+            CancellationToken cancellationToken = default)
+        {
+            var document = Documents.FirstOrDefault(item => item.Id == documentId);
+            if (document is null)
+            {
+                return Task.FromResult(false);
+            }
+
+            if (document.Status == DocumentStatus.Expired)
+            {
+                return Task.FromResult(true);
+            }
+
+            if (document.Status != DocumentStatus.Pending)
+            {
+                return Task.FromResult(false);
+            }
+
+            document.Status = DocumentStatus.Expired;
+            ExpiredDocumentIds.Add(documentId);
             return Task.FromResult(true);
         }
 

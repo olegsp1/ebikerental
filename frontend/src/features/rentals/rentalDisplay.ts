@@ -87,7 +87,15 @@ export function returnStatusLabel(deal: RentalDeal): string {
   return documentStatusLabel(deal.returnDocumentStatus)
 }
 
+export function isReturnActPending(deal: RentalDeal): boolean {
+  return deal.status === 'active' && deal.returnDocumentStatus === 'pending'
+}
+
 export function recurringStatusLabel(deal: RentalDeal): string {
+  if (isReturnActPending(deal)) {
+    return 'Автопродление приостановлено до подписания акта возврата'
+  }
+
   if (deal.cardMask) {
     return `Карта ${deal.cardMask} · автопродление включено`
   }

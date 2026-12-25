@@ -38,6 +38,13 @@ public sealed class RentalsOptions
     public int PollingIntervalSeconds { get; set; } = 60;
 
     /// <summary>
+    /// How long a client has to sign the return act. An unsigned return act is
+    /// expired and removed from the rental after this window, while the rental
+    /// itself remains active.
+    /// </summary>
+    public int ReturnActSigningTimeoutMinutes { get; set; } = 60;
+
+    /// <summary>
     /// Business timezone offset from UTC used for rental calendar dates
     /// (contract date, start date, renewals and return date checks).
     /// Defaults to Moscow time (UTC+3, Cheboksary).

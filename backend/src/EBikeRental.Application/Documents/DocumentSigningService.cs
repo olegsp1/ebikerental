@@ -369,6 +369,40 @@ public sealed class DocumentSigningService(
         return true;
     }
 
+    public async Task<bool> ExpirePendingAsync(
+        Guid documentId,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var document = await documents.GetDocumentAsync(documentId, cancellationToken);
+        if (document is null)
+        {
+            return false;
+        }
+
+        if (document.Status == DocumentStatus.Expired)
+        {
+            return true;
+        }
+
+        if (document.Status != DocumentStatus.Pending)
+        {
+            return false;
+        }
+
+        document.Status = DocumentStatus.Expired;
+        document.ExpiresAt ??= clock.GetUtcNow();
+        await documents.AddSigningEventAsync(
+            CreateEvent(
+                document.Id,
+                "expired",
+                new { reason }),
+            cancellationToken);
+        await documents.SaveChangesAsync(cancellationToken);
+
+        return true;
+    }
+
     public Task<IReadOnlyList<SignableDocumentView>> GetVisibleAsync(
         CancellationToken cancellationToken = default)
         => GetByVisibilityAsync(hidden: false, cancellationToken);

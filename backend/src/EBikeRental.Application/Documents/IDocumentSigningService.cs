@@ -42,6 +42,14 @@ public interface IDocumentSigningService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Marks a pending document as expired (for example, when the signing window ends).
+    /// </summary>
+    Task<bool> ExpirePendingAsync(
+        Guid documentId,
+        string reason,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Signed documents and unsigned documents created less than a day ago.
     /// </summary>
     Task<IReadOnlyList<SignableDocumentView>> GetVisibleAsync(

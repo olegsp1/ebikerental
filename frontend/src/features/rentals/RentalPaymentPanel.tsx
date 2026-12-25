@@ -1,6 +1,7 @@
 import { formatRubles } from '../bikes/bikeDisplay'
 import {
   formatDateOnly,
+  isReturnActPending,
   paymentStatusLabel,
   recurringStatusLabel,
   signingStatusKey,
@@ -56,9 +57,16 @@ export function RentalPaymentPanel({ deal }: RentalPaymentPanelProps) {
           </span>
         </p>
         <p className="muted">{recurringStatusLabel(deal)}</p>
-        {deal.nextPaymentDue && deal.status === 'active' && (
+        {deal.nextPaymentDue && deal.status === 'active' && !isReturnActPending(deal) && (
           <p className="muted">
             Следующее продление: {formatDateOnly(deal.nextPaymentDue)}
+          </p>
+        )}
+        {isReturnActPending(deal) && (
+          <p className="muted">
+            Акт возврата отправлен на подписание. Аренда завершится после его
+            подписания; автопродление приостановлено. Если акт не будет подписан в
+            течение часа, он будет удалён и аренда продолжится.
           </p>
         )}
 

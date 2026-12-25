@@ -311,13 +311,16 @@ public sealed class RentalDealService(
         }
 
         await SyncSigningDocumentsAsync(rental, cancellationToken);
+        await ApplyReturnActStateAsync(rental, cancellationToken);
         await rentals.SaveChangesAsync(cancellationToken);
 
         var payment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
 
         if (rental.Status == RentalStatus.Active)
         {
-            if (payment is null && await ArePrimaryDocumentsSignedAsync(rental, cancellationToken))
+            if (payment is null &&
+                GetReturnAct(rental) is null &&
+                await ArePrimaryDocumentsSignedAsync(rental, cancellationToken))
             {
                 payment = await CreateInitialPaymentAsync(rental, cancellationToken);
             }
@@ -481,6 +484,14 @@ public sealed class RentalDealService(
                 $"Описание повреждений не должно превышать {MaxReturnTextLength} символов.");
         }
 
+        if (GetReturnAct(rental) is not null)
+        {
+            throw new RentalDealException(
+                "return_act_pending",
+                "Акт возврата уже создан. Дождитесь подписания или обновите статус сделки.",
+                409);
+        }
+
         var passport = await passports.GetPassportDataAsync(rental.UserId, cancellationToken);
         var now = clock.GetUtcNow();
         var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
@@ -529,32 +540,24 @@ public sealed class RentalDealService(
             throw;
         }
 
-        var returnAct = GetReturnAct(rental);
-        if (returnAct is null)
+        var returnAct = new RentalAct
         {
-            returnAct = new RentalAct
-            {
-                Id = Guid.NewGuid(),
-                RentalId = rental.Id,
-                ActType = ActType.Return,
-                CreatedAt = now
-            };
-            await rentals.AddRentalActAsync(returnAct, cancellationToken);
-            rental.Acts.Add(returnAct);
-        }
+            Id = Guid.NewGuid(),
+            RentalId = rental.Id,
+            ActType = ActType.Return,
+            DocumentId = submitted.Document.Id,
+            Document = submitted.Document,
+            ActualReturnDate = command.ActualReturnDate,
+            ActualReturnTime = command.ActualReturnTime,
+            ReturnCondition = returnCondition,
+            DamageDescription = damageDescription,
+            CreatedAt = now
+        };
+        await rentals.AddRentalActAsync(returnAct, cancellationToken);
+        rental.Acts.Add(returnAct);
 
-        returnAct.DocumentId = submitted.Document.Id;
-        returnAct.Document = submitted.Document;
-        returnAct.ActualReturnDate = command.ActualReturnDate;
-        returnAct.ActualReturnTime = command.ActualReturnTime;
-        returnAct.ReturnCondition = returnCondition;
-        returnAct.DamageDescription = damageDescription;
-
-        rental.Status = RentalStatus.Finished;
-        rental.EndedAt = now;
-        rental.NextPaymentDue = null;
-        rental.Bike.Status = BikeStatus.Available;
-
+        // The rental stays active, the bike stays reserved and recurring payments are
+        // paused (see TryProcessRenewalAsync) until the client signs the return act.
         await rentals.SaveChangesAsync(cancellationToken);
 
         var payment = await rentals.GetLatestPaymentAsync(rental.Id, cancellationToken);
@@ -569,6 +572,14 @@ public sealed class RentalDealService(
         if (rental is null)
         {
             return null;
+        }
+
+        if (rental.Status == RentalStatus.Active && GetReturnAct(rental) is not null)
+        {
+            throw new RentalDealException(
+                "return_act_in_progress",
+                "Нельзя отменить аренду: акт возврата уже создан.",
+                409);
         }
 
         var payment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
@@ -733,6 +744,60 @@ public sealed class RentalDealService(
         }
     }
 
+    private async Task ApplyReturnActStateAsync(
+        Rental rental,
+        CancellationToken cancellationToken)
+    {
+        var returnAct = GetReturnAct(rental);
+        if (returnAct is null)
+        {
+            return;
+        }
+
+        var document = returnAct.Document;
+        if (document?.Status == DocumentStatus.Signed)
+        {
+            if (rental.Status == RentalStatus.Active)
+            {
+                rental.Status = RentalStatus.Finished;
+                rental.EndedAt = clock.GetUtcNow();
+                rental.NextPaymentDue = null;
+                rental.Bike.Status = BikeStatus.Available;
+            }
+
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        var createdAt = document?.CreatedAt ?? returnAct.CreatedAt;
+        var timeout = TimeSpan.FromMinutes(
+            Math.Max(1, options.ReturnActSigningTimeoutMinutes));
+        var isExpired = now - createdAt >= timeout;
+
+        var shouldRemove =
+            document is null ||
+            document.Status is DocumentStatus.Cancelled
+                or DocumentStatus.Expired
+                or DocumentStatus.Draft ||
+            (document.Status == DocumentStatus.Pending && isExpired);
+
+        if (!shouldRemove)
+        {
+            return;
+        }
+
+        if (document is { Status: DocumentStatus.Pending })
+        {
+            await documents.ExpirePendingAsync(
+                document.Id,
+                "return_act_signing_timeout",
+                cancellationToken);
+        }
+
+        rentals.RemoveRentalAct(returnAct);
+        rental.Acts.Remove(returnAct);
+    }
+
     private Task<bool> ArePrimaryDocumentsSignedAsync(
         Rental rental,
         CancellationToken cancellationToken)
@@ -891,6 +956,13 @@ public sealed class RentalDealService(
         if (rental.Status != RentalStatus.Active ||
             rental.NextPaymentDue is not { } nextDue ||
             nextDue > due)
+        {
+            return null;
+        }
+
+        // A pending return act pauses recurring charges until it is signed (rental is
+        // finalized) or expires and is removed.
+        if (GetReturnAct(rental) is not null)
         {
             return null;
         }

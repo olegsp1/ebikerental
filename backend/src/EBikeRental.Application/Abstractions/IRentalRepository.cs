@@ -16,6 +16,8 @@ public interface IRentalRepository
 
     Task AddRentalActAsync(RentalAct act, CancellationToken cancellationToken = default);
 
+    void RemoveRentalAct(RentalAct act);
+
     Task AddPaymentAsync(Payment payment, CancellationToken cancellationToken = default);
 
     Task AddPaymentMethodAsync(

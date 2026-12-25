@@ -12,6 +12,7 @@ import {
   dealStatusLabel,
   formatDateOnly,
   formatTimeOnly,
+  isReturnActPending,
   paymentStatusLabel,
   returnStatusLabel,
   signingStatusKey,
@@ -168,7 +169,7 @@ export function AdminRentalDealsSection() {
       setFinishingDealId(null)
       setNotice({
         tone: 'success',
-        text: 'Аренда завершена. Автопродление остановлено, акт возврата отправлен клиенту на подписание.',
+        text: 'Акт возврата отправлен клиенту на подписание. Автопродление приостановлено; аренда завершится и велосипед освободится только после подписания акта.',
       })
       invalidateDeals()
     },
@@ -531,17 +532,21 @@ export function AdminRentalDealsSection() {
                 <div className="rental-deal-field">
                   <span className="rental-deal-field__label">Автопродление</span>
                   <span>
-                    {deal.cardMask
-                      ? `Карта ${deal.cardMask}`
-                      : deal.status === 'active'
-                        ? 'Карта не привязана'
-                        : 'Остановлено'}
-                    {deal.nextPaymentDue && deal.status === 'active' && (
-                      <span className="muted">
-                        {' '}
-                        · следующее списание {formatDateOnly(deal.nextPaymentDue)}
-                      </span>
-                    )}
+                    {isReturnActPending(deal)
+                      ? 'Приостановлено до подписания акта возврата'
+                      : deal.cardMask
+                        ? `Карта ${deal.cardMask}`
+                        : deal.status === 'active'
+                          ? 'Карта не привязана'
+                          : 'Остановлено'}
+                    {deal.nextPaymentDue &&
+                      deal.status === 'active' &&
+                      !isReturnActPending(deal) && (
+                        <span className="muted">
+                          {' '}
+                          · следующее списание {formatDateOnly(deal.nextPaymentDue)}
+                        </span>
+                      )}
                   </span>
                 </div>
                 {deal.returnDocumentStatus && (
@@ -669,7 +674,7 @@ export function AdminRentalDealsSection() {
                     Отменить
                   </button>
                 )}
-                {deal.status === 'active' && (
+                {deal.status === 'active' && !deal.returnDocumentId && (
                   <button
                     className="button"
                     type="button"
@@ -688,8 +693,11 @@ export function AdminRentalDealsSection() {
                   <div>
                     <strong>Возврат имущества</strong>
                     <p className="muted">
-                      Автопродление будет остановлено, а акт возврата с указанными
-                      данными отправится клиенту на подписание.
+                      Автопродление приостанавливается, а акт возврата с указанными
+                      данными отправится клиенту на подписание. Аренда завершится и
+                      велосипед освободится только после подписания акта. Если акт не
+                      будет подписан в течение часа, он будет удалён, а аренда
+                      продолжится.
                     </p>
                   </div>
                   <div className="form-grid">
@@ -742,7 +750,7 @@ export function AdminRentalDealsSection() {
                     >
                       {finishMutation.isPending
                         ? 'Отправка акта…'
-                        : 'Завершить аренду и отправить акт'}
+                        : 'Отправить акт возврата'}
                     </button>
                     <button
                       className="button button--ghost"
