@@ -240,8 +240,11 @@ CREATE TABLE rentals (
     contract_document_id    uuid NOT NULL REFERENCES signable_documents(id),
     daily_price_kop         int NOT NULL,                     -- цена за сутки, зафиксированная в договоре
     deposit_kop             int NOT NULL DEFAULT 0,
+    start_date              date NOT NULL,                    -- дата начала первого периода аренды
+    term_days               int NOT NULL DEFAULT 1
+                            CHECK (term_days BETWEEN 1 AND 365),
     started_at              timestamptz NOT NULL DEFAULT now(),
-    next_payment_due        date,                             -- следующий платёж по аренде
+    next_payment_due        date,                             -- дата начала следующего оплачиваемого периода
     ended_at                timestamptz,
     status                  varchar(20) NOT NULL DEFAULT 'active'
                             CHECK (status IN ('active','finished','cancelled','disputed'))
@@ -270,8 +273,13 @@ CREATE TABLE rental_acts (                                    -- акты пер
     document_id     uuid REFERENCES signable_documents(id),
     checklist       jsonb,
     photo_keys      text[],
+    actual_return_date  date,
+    actual_return_time  time,
+    return_condition    text,
+    damage_description  text,
     created_at      timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX uq_rental_acts_rental_type ON rental_acts(rental_id, act_type);
 
 CREATE TABLE incidents (                                      -- повреждения, штрафы
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),

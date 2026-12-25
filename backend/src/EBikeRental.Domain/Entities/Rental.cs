@@ -10,6 +10,8 @@ public sealed class Rental
     public Guid ContractDocumentId { get; set; }
     public int DailyPriceKop { get; set; }
     public int DepositKop { get; set; }
+    public DateOnly StartDate { get; set; }
+    public int TermDays { get; set; } = 1;
     public DateTimeOffset StartedAt { get; set; }
     public DateOnly? NextPaymentDue { get; set; }
     public DateTimeOffset? EndedAt { get; set; }
@@ -19,4 +21,5 @@ public sealed class Rental
     public Bike Bike { get; set; } = null!;
     public SignableDocument ContractDocument { get; set; } = null!;
     public ICollection<RentalBattery> Batteries { get; } = [];
+    public ICollection<RentalAct> Acts { get; } = [];
 }

@@ -7,15 +7,17 @@ import type {
 
 export const dealStatusLabels: Record<string, string> = {
   active: 'Активна',
+  finished: 'Завершена',
   completed: 'Завершена',
   cancelled: 'Отменена',
+  disputed: 'Спорная',
 }
 
 export const paymentStatusLabels: Record<string, string> = {
   pending: 'Ожидает оплаты',
   succeeded: 'Оплачено',
   failed: 'Платёж не прошёл',
-  missing: 'Платёж не создан',
+  missing: 'Ожидает подписания документов',
 }
 
 export const documentStatusLabels: Record<string, string> = {
@@ -24,6 +26,7 @@ export const documentStatusLabels: Record<string, string> = {
   signed: 'Подписан',
   expired: 'Истёк',
   cancelled: 'Отменён',
+  missing: 'Нет документа',
 }
 
 export function dealStatusLabel(status: RentalDealStatus): string {
@@ -38,24 +41,66 @@ export function documentStatusLabel(status: RentalDocumentStatus): string {
   return documentStatusLabels[status] ?? status
 }
 
-export function isAwaitingContractReview(deal: RentalDeal): boolean {
-  return deal.paymentStatus === 'succeeded' && deal.documentStatus === 'draft'
+export function signingStatusLabel(deal: RentalDeal): string {
+  const statuses = [deal.documentStatus, deal.handoverDocumentStatus ?? 'missing']
+  if (statuses.every((status) => status === 'signed')) {
+    return 'Договор и акт подписаны'
+  }
+
+  if (statuses.some((status) => status === 'cancelled' || status === 'expired')) {
+    return 'Подписание отменено или истекло'
+  }
+
+  if (statuses.some((status) => status === 'pending')) {
+    return 'Ожидает подписания документов'
+  }
+
+  if (statuses.every((status) => status === 'draft' || status === 'missing')) {
+    return 'Документы не отправлены'
+  }
+
+  return 'Документы готовятся'
 }
 
-export function adminContractStatusLabel(deal: RentalDeal): string {
-  return isAwaitingContractReview(deal)
-    ? 'Оплачено, ожидает проверки'
-    : documentStatusLabel(deal.documentStatus)
+export function signingStatusKey(deal: RentalDeal): string {
+  const statuses = [deal.documentStatus, deal.handoverDocumentStatus ?? 'missing']
+  if (statuses.every((status) => status === 'signed')) {
+    return 'signed'
+  }
+
+  if (statuses.some((status) => status === 'cancelled' || status === 'expired')) {
+    return 'cancelled'
+  }
+
+  if (statuses.some((status) => status === 'pending')) {
+    return 'pending'
+  }
+
+  return 'draft'
 }
 
-export function adminContractStatusKey(deal: RentalDeal): string {
-  return isAwaitingContractReview(deal) ? 'review' : deal.documentStatus
+export function returnStatusLabel(deal: RentalDeal): string {
+  if (!deal.returnDocumentStatus) {
+    return 'Акт возврата не создан'
+  }
+
+  return documentStatusLabel(deal.returnDocumentStatus)
 }
 
-export function customerContractStatusLabel(deal: RentalDeal): string {
-  return isAwaitingContractReview(deal)
-    ? 'Оплачено, готовится к подписанию'
-    : documentStatusLabel(deal.documentStatus)
+export function recurringStatusLabel(deal: RentalDeal): string {
+  if (deal.cardMask) {
+    return `Карта ${deal.cardMask} · автопродление включено`
+  }
+
+  if (deal.status !== 'active') {
+    return 'Автопродление остановлено'
+  }
+
+  if (deal.paymentStatus === 'pending') {
+    return 'Ожидает оплаты и привязки карты'
+  }
+
+  return 'Карта для автопродления не привязана'
 }
 
 export function statusBadgeClass(status: string): string {
@@ -71,6 +116,15 @@ export function formatDateOnly(value: string | null | undefined): string {
   return match ? `${match[3]}.${match[2]}.${match[1]}` : value
 }
 
+export function formatTimeOnly(value: string | null | undefined): string {
+  if (!value) {
+    return '—'
+  }
+
+  const match = /^(\d{2}):(\d{2})/.exec(value)
+  return match ? `${match[1]}:${match[2]}` : value
+}
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) {
     return '—'
@@ -81,5 +135,16 @@ export function formatDateTime(value: string | null | undefined): string {
 }
 
 export function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function currentTimeValue(): string {
+  const now = new Date()
+  const hours = String(now.getHours()).padStart(2, '0')
+  const minutes = String(now.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
 }

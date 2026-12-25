@@ -3,9 +3,12 @@ import { rentalsApi } from '../../api/rentals'
 import { formatRubles } from '../bikes/bikeDisplay'
 import { RentalPaymentPanel } from './RentalPaymentPanel'
 import {
-  customerContractStatusLabel,
   dealStatusLabel,
   formatDateOnly,
+  formatTimeOnly,
+  returnStatusLabel,
+  signingStatusKey,
+  signingStatusLabel,
   statusBadgeClass,
 } from './rentalDisplay'
 
@@ -33,7 +36,8 @@ export function AccountRentalsSection() {
   if (!dealsQuery.data || dealsQuery.data.length === 0) {
     return (
       <p className="muted">
-        Активной аренды пока нет. Менеджер оформит договор и пришлёт ссылку на оплату.
+        Активной аренды пока нет. Менеджер оформит сделку и пришлёт документы на
+        подписание.
       </p>
     )
   }
@@ -47,8 +51,9 @@ export function AccountRentalsSection() {
               {deal.bikeName} · инв. № {deal.bikeInventoryNo}
             </strong>
             <span className="muted">
-              {formatDateOnly(deal.periodStart)} — {formatDateOnly(deal.periodEnd)} ·{' '}
-              {deal.days} сут. · {formatRubles(deal.amountKop)}
+              Период аренды: {formatDateOnly(deal.rentalPeriodStart)} —{' '}
+              {formatDateOnly(deal.rentalPeriodEnd)} · {deal.days} сут. ·{' '}
+              {formatRubles(deal.amountKop)}
             </span>
             {deal.batteries.length > 0 && (
               <span className="muted">
@@ -63,11 +68,23 @@ export function AccountRentalsSection() {
               <span className={statusBadgeClass(deal.status)}>
                 {dealStatusLabel(deal.status)}
               </span>{' '}
-              · Договор:{' '}
-              <span className={statusBadgeClass(deal.documentStatus)}>
-                {customerContractStatusLabel(deal)}
+              · Документы:{' '}
+              <span className={statusBadgeClass(signingStatusKey(deal))}>
+                {signingStatusLabel(deal)}
               </span>
             </span>
+            {deal.returnDocumentStatus && (
+              <span className="muted">
+                Возврат:{' '}
+                {deal.actualReturnDate
+                  ? `${formatDateOnly(deal.actualReturnDate)} ${formatTimeOnly(deal.actualReturnTime)}`
+                  : '—'}{' '}
+                ·{' '}
+                <span className={statusBadgeClass(deal.returnDocumentStatus)}>
+                  {returnStatusLabel(deal)}
+                </span>
+              </span>
+            )}
           </div>
 
           <RentalPaymentPanel deal={deal} />

@@ -7,23 +7,20 @@ internal static class ContractTokenValues
 {
     private static readonly CultureInfo RuCulture = CultureInfo.GetCultureInfo("ru-RU");
 
-    public static IReadOnlyDictionary<string, string> Build(ContractDocumentData data)
+    public static IReadOnlyDictionary<string, string> BuildFramework(RentalDocumentData data)
     {
         var requisites = data.Requisites;
-        var batteries = data.Batteries;
 
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["НОМЕР_ДОГОВОРА"] = data.ContractNumber,
-            ["НОМЕР_СДЕЛКИ"] = data.DealNumber,
             ["ДАТА_ДОГОВОРА"] = FormatDate(data.ContractDate),
 
             ["АРЕНДАТОР_ФИО"] = data.CustomerFullName,
             ["АРЕНДАТОР_ДАТА_РОЖДЕНИЯ"] = data.CustomerBirthDate is { } birthDate
                 ? FormatDate(birthDate)
                 : "—",
-            ["АРЕНДАТОР_ТЕЛЕФОН"] = data.CustomerPhone,
-            ["АРЕНДАТОР_EMAIL"] = data.CustomerEmail ?? "—",
+            ["АРЕНДАТОР_ВИД_ДОКУМЕНТА"] = "Паспорт гражданина Российской Федерации",
             ["ПАСПОРТ_СЕРИЯ"] = data.PassportSeries ?? "—",
             ["ПАСПОРТ_НОМЕР"] = data.PassportNumber ?? "—",
             ["ПАСПОРТ_ВЫДАН_КЕМ"] = data.PassportIssuedBy ?? "—",
@@ -33,37 +30,130 @@ internal static class ContractTokenValues
             ["ПАСПОРТ_РЕГИСТРАЦИЯ"] = data.PassportRegistration ?? "—",
             ["АРЕНДАТОР_ФАКТИЧЕСКОЕ_МЕСТО_ПРОЖИВАНИЯ"] =
                 data.CustomerActualAddress ?? data.PassportRegistration ?? "—",
+            ["АРЕНДАТОР_ТЕЛЕФОН"] = data.CustomerPhone,
+            ["АРЕНДАТОР_EMAIL"] = data.CustomerEmail ?? "—",
+            ["АРЕНДАТОР_ИНН"] = "—",
+            ["АРЕНДАТОР_ОГРНИП"] = "—",
+            ["АРЕНДАТОР_ПРЕДСТАВИТЕЛЬ_ФИО"] = "—",
+            ["АРЕНДАТОР_ПРЕДСТАВИТЕЛЬ_ДОКУМЕНТ"] = "—",
+            ["АРЕНДАТОР_ПРЕДСТАВИТЕЛЬ_НОМЕР_ДОКУМЕНТА"] = "—",
+            ["АРЕНДАТОР_ПРЕДСТАВИТЕЛЬ_ДАТА_ДОКУМЕНТА"] = "—",
+            ["АРЕНДОДАТЕЛЬ_ФИО"] = requisites.LessorName
+        };
+    }
 
-            ["МАРКА"] = data.BikeBrand,
-            ["МОДЕЛЬ"] = data.BikeInventoryNo,
-            ["НОМЕР_РАМЫ"] = data.BikeSerialNo ?? "—",
-            ["ВЕЛОСИПЕД_СТОИМОСТЬ"] = FormatMoneyOrDash(data.BikeValueKop),
+    public static IReadOnlyDictionary<string, string> BuildHandover(RentalDocumentData data)
+    {
+        var batteries = data.Batteries;
+        var propertyValueKop = data.BikeValueKop
+            + data.ChargerValueKop
+            + batteries.Sum(battery => battery.ValueKop);
 
-            ["АКБ_МАРКА"] = JoinDistinct(batteries.Select(battery => battery.Brand)),
-            ["АКБ_МОДЕЛИ"] = JoinDistinct(batteries.Select(battery => battery.Model)),
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["НОМЕР_АКТА"] = data.HandoverActNumber,
+            ["НОМЕР_РАМОЧНОГО_ДОГОВОРА"] = data.ContractNumber,
+            ["ДАТА_РАМОЧНОГО_ДОГОВОРА"] = FormatDate(data.ContractDate),
+            ["ДАТА_АКТА"] = FormatDate(data.PeriodStart),
+
+            ["АРЕНДАТОР_ФИО"] = data.CustomerFullName,
+            ["АРЕНДАТОР_ДАТА_РОЖДЕНИЯ"] = data.CustomerBirthDate is { } birthDate
+                ? FormatDate(birthDate)
+                : "—",
+            ["ПАСПОРТ_СЕРИЯ"] = data.PassportSeries ?? "—",
+            ["ПАСПОРТ_НОМЕР"] = data.PassportNumber ?? "—",
+            ["АРЕНДАТОР_ТЕЛЕФОН"] = data.CustomerPhone,
+            ["ИДЕНТИФИКАТОР_КЛИЕНТА"] = data.CustomerId.ToString("D"),
+            ["НОМЕР_СДЕЛКИ"] = data.RentalId.ToString("D"),
+
+            ["МОДЕЛЬ"] = data.BikeName,
+            ["ИНВЕНТАРНЫЙ_НОМЕР"] = data.BikeInventoryNo,
+            ["СЕРИЙНЫЙ_НОМЕР"] = data.BikeSerialNo ?? "—",
+            ["СТОИМОСТЬ_ИМУЩЕСТВА"] = FormatMoneyOrDash(propertyValueKop),
+            ["КОЛИЧЕСТВО_ВЕЛОСИПЕДОВ"] = "1",
             ["КОЛИЧЕСТВО_АККУМУЛЯТОРОВ"] = batteries.Count > 0
                 ? batteries.Count.ToString(CultureInfo.InvariantCulture)
                 : "—",
-            ["АККУМУЛЯТОРЫ_И_ИХ_СТОИМОСТЬ"] = batteries.Count > 0
+            ["КОЛИЧЕСТВО_ЗАРЯДНЫХ_УСТРОЙСТВ"] =
+                string.IsNullOrWhiteSpace(data.Charger) ? "—" : "1",
+            ["КОЛИЧЕСТВО_КЛЮЧЕЙ"] = "1",
+            ["КОЛИЧЕСТВО_ПРОТИВОУГОННЫХ_УСТРОЙСТВ"] = "—",
+            ["ДОПОЛНИТЕЛЬНОЕ_ОБОРУДОВАНИЕ_КОЛИЧЕСТВО"] = "—",
+            ["ДОПОЛНИТЕЛЬНЫЕ_СВЕДЕНИЯ_О_КОМПЛЕКТАЦИИ"] = BuildEquipmentNotes(data),
+
+            ["ПОДТВЕРЖДЕНИЕ_ИСПРАВНОСТИ"] = "✓",
+            ["ПОДПИСЬ_ПОДТВЕРЖДЕНИЯ_ИСПРАВНОСТИ"] = "",
+            ["ДАТА_НАЧАЛА_АРЕНДЫ"] = FormatDate(data.PeriodStart),
+            ["СРОК_АРЕНДЫ"] = FormatDays(data.Days),
+            ["СТОИМОСТЬ_ПЕРИОДА_АРЕНДЫ"] = FormatMoney(data.TotalKop),
+            ["СОГЛАСИЕ_НА_ПРОЛОНГАЦИЮ"] = "✓",
+            ["СОГЛАСИЕ_НА_РЕКУРРЕНТНЫЕ_ПЛАТЕЖИ"] = "✓",
+            ["СОГЛАСИЕ_НА_НЕУСТОЙКУ"] = "✓",
+            ["ДАТА_СОГЛАСИЯ"] = FormatDate(data.PeriodStart),
+            ["ПОДПИСЬ_СОГЛАСИЯ"] = "",
+            ["ПОДПИСЬ_АРЕНДОДАТЕЛЯ"] = "",
+            ["ПОДПИСЬ_АРЕНДАТОРА"] = ""
+        };
+    }
+
+    public static IReadOnlyDictionary<string, string> BuildReturn(RentalDocumentData data)
+    {
+        var batteries = data.Batteries;
+        var returnAct = data.Return;
+
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["НОМЕР_АКТА"] = data.ReturnActNumber,
+            ["НОМЕР_РАМОЧНОГО_ДОГОВОРА"] = data.ContractNumber,
+            ["ДАТА_ДОГОВОРА"] = FormatDate(data.ContractDate),
+            ["ГОРОД"] = "Чебоксары",
+            ["ДАТА_АКТА"] = FormatDate(
+                returnAct?.ActualReturnDate
+                ?? DateOnly.FromDateTime(DateTime.UtcNow)),
+
+            ["АРЕНДАТОР_ФИО"] = data.CustomerFullName,
+            ["АРЕНДАТОР_АДРЕС_РЕГИСТРАЦИИ"] = data.PassportRegistration ?? "—",
+            ["АРЕНДАТОР_ФАКТИЧЕСКОЕ_МЕСТО_ПРОЖИВАНИЯ"] =
+                data.CustomerActualAddress ?? data.PassportRegistration ?? "—",
+            ["АРЕНДАТОР_ТЕЛЕФОН"] = data.CustomerPhone,
+            ["АРЕНДАТОР_ВИД_ДОКУМЕНТА"] = "Паспорт гражданина Российской Федерации",
+            ["ПАСПОРТ_СЕРИЯ"] = data.PassportSeries ?? "—",
+            ["ПАСПОРТ_НОМЕР"] = data.PassportNumber ?? "—",
+
+            ["НОМЕР_АКТА_ВЫДАЧИ"] = data.HandoverActNumber,
+            ["ДАТА_АКТА_ВЫДАЧИ"] = FormatDate(data.PeriodStart),
+            ["МОДЕЛЬ"] = data.BikeName,
+            ["АКБ_МАРКА"] = batteries.Count > 0
                 ? string.Join(
                     ", ",
-                    batteries.Select(battery =>
-                        $"{battery.CompatibleModels} – {FormatMoney(battery.ValueKop)}"))
+                    batteries
+                        .Select(battery =>
+                            string.Join(
+                                " ",
+                                new[] { battery.Brand, battery.Model }
+                                    .Where(part => !string.IsNullOrWhiteSpace(part))
+                                    .Select(part => part.Trim())))
+                        .Distinct(StringComparer.OrdinalIgnoreCase))
                 : "—",
-
             ["ЗАРЯДКА"] = string.IsNullOrWhiteSpace(data.Charger)
                 ? "—"
                 : data.Charger.Trim(),
-            ["ЗАРЯДКА_СТОИМОСТЬ"] = FormatMoneyOrDash(data.ChargerValueKop),
-
-            ["МАТ_ОТВЕТСТВЕННОСТЬ_ГОД"] = FormatWholeRublesOrDash(
-                requisites.MaterialLiabilityYearKop),
-            ["МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_ВЕЛО"] = FormatWholeRublesOrDash(
-                data.BikeLossPenaltyKop),
-            ["МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_АКБ"] = FormatWholeRublesOrDash(
-                batteries.Sum(battery => battery.LossPenaltyKop)),
-
-            ["АРЕНДОДАТЕЛЬ_ПРЕДСТАВИТЕЛЬ"] = requisites.LessorName
+            ["КЛЮЧИ"] = "1",
+            ["ДАТА_ФАКТИЧЕСКОГО_ВОЗВРАТА"] = returnAct is null
+                ? "—"
+                : FormatDate(returnAct.ActualReturnDate),
+            ["ВРЕМЯ_ФАКТИЧЕСКОГО_ВОЗВРАТА"] = returnAct is null
+                ? "—"
+                : returnAct.ActualReturnTime.ToString("HH:mm", CultureInfo.InvariantCulture),
+            ["ДОПОЛНИТЕЛЬНОЕ_ОБОРУДОВАНИЕ"] = "—",
+            ["СОСТОЯНИЕ_ИМУЩЕСТВА_ПРИ_ВОЗВРАТЕ"] =
+                string.IsNullOrWhiteSpace(returnAct?.ReturnCondition)
+                    ? "—"
+                    : returnAct.ReturnCondition.Trim(),
+            ["ОПИСАНИЕ_ПОВРЕЖДЕНИЙ_НЕИСПРАВНОСТЕЙ_И_УТРАТ"] =
+                string.IsNullOrWhiteSpace(returnAct?.DamageDescription)
+                    ? "—"
+                    : returnAct.DamageDescription.Trim()
         };
     }
 
@@ -76,19 +166,40 @@ internal static class ContractTokenValues
     private static string FormatMoneyOrDash(int kopecks)
         => kopecks > 0 ? FormatMoney(kopecks) : "—";
 
-    private static string FormatWholeRublesOrDash(int kopecks)
-        => kopecks > 0
-            ? (kopecks / 100m).ToString("#,##0", RuCulture)
-            : "—";
-
-    private static string JoinDistinct(IEnumerable<string> values)
+    private static string FormatDays(int days)
     {
-        var distinct = values
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => value.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var mod100 = days % 100;
+        var mod10 = days % 10;
+        var noun = mod100 is >= 11 and <= 14
+            ? "дней"
+            : mod10 switch
+            {
+                1 => "день",
+                2 or 3 or 4 => "дня",
+                _ => "дней"
+            };
 
-        return distinct.Count > 0 ? string.Join(", ", distinct) : "—";
+        return $"{days.ToString(CultureInfo.InvariantCulture)} {noun}";
+    }
+
+    private static string BuildEquipmentNotes(RentalDocumentData data)
+    {
+        var parts = new List<string>();
+
+        if (data.Batteries.Count > 0)
+        {
+            var batteryList = string.Join(
+                ", ",
+                data.Batteries.Select(battery =>
+                    $"{battery.Brand} {battery.Model} ({battery.CompatibleModels})"));
+            parts.Add($"Аккумуляторные батареи: {batteryList}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(data.Charger))
+        {
+            parts.Add($"Зарядное устройство: {data.Charger.Trim()}");
+        }
+
+        return parts.Count > 0 ? string.Join("; ", parts) : "—";
     }
 }

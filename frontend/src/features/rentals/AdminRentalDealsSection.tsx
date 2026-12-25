@@ -8,18 +8,25 @@ import { useAdminBikes } from '../bikes/useBikes'
 import { useActiveBatteries } from '../batteries/useBatteries'
 import { RentalPaymentPanel } from './RentalPaymentPanel'
 import {
-  adminContractStatusKey,
-  adminContractStatusLabel,
+  currentTimeValue,
   dealStatusLabel,
-  documentStatusLabel,
   formatDateOnly,
-  isAwaitingContractReview,
+  formatTimeOnly,
   paymentStatusLabel,
+  returnStatusLabel,
+  signingStatusKey,
+  signingStatusLabel,
   statusBadgeClass,
   todayIsoDate,
 } from './rentalDisplay'
 import type { AdminUser } from '../../types/document'
-import type { CreateRentalDealPayload, RentalDeal } from '../../types/rental'
+import type {
+  CreateRentalDealPayload,
+  FinishRentalDealPayload,
+  RentalDeal,
+} from '../../types/rental'
+
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000'
 
 export function AdminRentalDealsSection() {
   const queryClient = useQueryClient()
@@ -33,6 +40,11 @@ export function AdminRentalDealsSection() {
     null,
   )
   const [lastDeal, setLastDeal] = useState<RentalDeal | null>(null)
+  const [finishingDealId, setFinishingDealId] = useState<string | null>(null)
+  const [returnDate, setReturnDate] = useState(todayIsoDate)
+  const [returnTime, setReturnTime] = useState(currentTimeValue)
+  const [returnCondition, setReturnCondition] = useState('')
+  const [damageDescription, setDamageDescription] = useState('')
 
   const usersQuery = useQuery({
     queryKey: ['admin-users', userSearch],
@@ -79,6 +91,15 @@ export function AdminRentalDealsSection() {
     void queryClient.invalidateQueries({ queryKey: ['bikes', 'admin'] })
   }
 
+  function startFinishing(deal: RentalDeal) {
+    setFinishingDealId(deal.id)
+    setReturnDate(todayIsoDate())
+    setReturnTime(currentTimeValue())
+    setReturnCondition('')
+    setDamageDescription('')
+    setNotice(null)
+  }
+
   const createMutation = useMutation({
     mutationFn: (payload: CreateRentalDealPayload) => rentalsApi.create(payload),
     onMutate: () => {
@@ -91,7 +112,7 @@ export function AdminRentalDealsSection() {
       setBatteryIds([])
       setNotice({
         tone: 'success',
-        text: 'Сделка создана. QR-код и ссылка на оплату готовы.',
+        text: 'Сделка создана. Договор и акт приёма-передачи отправлены клиенту на подписание. Оплата появится после подписания обоих документов.',
       })
       invalidateDeals()
     },
@@ -105,7 +126,7 @@ export function AdminRentalDealsSection() {
       }
       setNotice({
         tone: 'success',
-        text: `Статус сделки обновлён: ${dealStatusLabel(deal.status)}.`,
+        text: `Статус сделки обновлён: ${dealStatusLabel(deal.status)}, документы — ${signingStatusLabel(deal)}, оплата — ${paymentStatusLabel(deal.paymentStatus)}.`,
       })
       invalidateDeals()
     },
@@ -117,6 +138,7 @@ export function AdminRentalDealsSection() {
       if (lastDeal?.id === deal.id) {
         setLastDeal(deal)
       }
+      setFinishingDealId(null)
       setNotice({ tone: 'success', text: 'Сделка отменена.' })
       invalidateDeals()
     },
@@ -130,20 +152,44 @@ export function AdminRentalDealsSection() {
       }
       setNotice({
         tone: 'success',
-        text: 'Платёж подтверждён. Договор ожидает проверки.',
+        text: 'Платёж подтверждён. Карта сохранена для автоматического продления аренды.',
       })
       invalidateDeals()
     },
   })
 
-  const openContractMutation = useMutation({
-    mutationFn: async (deal: RentalDeal) => {
+  const finishMutation = useMutation({
+    mutationFn: ({ dealId, payload }: { dealId: string; payload: FinishRentalDealPayload }) =>
+      rentalsApi.finish(dealId, payload),
+    onSuccess: (deal) => {
+      if (lastDeal?.id === deal.id) {
+        setLastDeal(deal)
+      }
+      setFinishingDealId(null)
+      setNotice({
+        tone: 'success',
+        text: 'Аренда завершена. Автопродление остановлено, акт возврата отправлен клиенту на подписание.',
+      })
+      invalidateDeals()
+    },
+  })
+
+  const openDocumentMutation = useMutation({
+    mutationFn: async ({
+      documentId,
+      signed,
+      fileName,
+    }: {
+      documentId: string
+      signed: boolean
+      fileName: string
+    }) => {
       const tab = window.open('', '_blank')
       if (tab) {
         tab.opener = null
       }
 
-      const blob = await documentsApi.downloadFile(deal.documentId, false)
+      const blob = await documentsApi.downloadFile(documentId, signed)
       const url = URL.createObjectURL(blob)
 
       if (tab) {
@@ -151,54 +197,13 @@ export function AdminRentalDealsSection() {
       } else {
         const link = window.document.createElement('a')
         link.href = url
-        link.download = `rental-contract-${deal.documentId}.pdf`
+        link.download = `${fileName}-${documentId}.pdf`
         window.document.body.appendChild(link)
         link.click()
         link.remove()
       }
 
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    },
-  })
-
-  const replaceContractMutation = useMutation({
-    mutationFn: ({ dealId, file }: { dealId: string; file: File }) =>
-      rentalsApi.replaceContract(dealId, file),
-    onSuccess: (deal) => {
-      if (lastDeal?.id === deal.id) {
-        setLastDeal(deal)
-      }
-      setNotice({
-        tone: 'success',
-        text: 'Файл договора заменён. Проверьте его перед отправкой на подписание.',
-      })
-      invalidateDeals()
-    },
-  })
-
-  const submitContractMutation = useMutation({
-    mutationFn: rentalsApi.submitContract,
-    onSuccess: (deal) => {
-      if (lastDeal?.id === deal.id) {
-        setLastDeal(deal)
-      }
-      setNotice({
-        tone: 'success',
-        text: 'Договор отправлен на подписание. Клиент получит SMS со ссылкой.',
-      })
-      invalidateDeals()
-    },
-  })
-
-  const refreshDocumentMutation = useMutation({
-    mutationFn: documentsApi.refresh,
-    onSuccess: (document) => {
-      setNotice({
-        tone: 'success',
-        text: `Статус договора обновлён: ${documentStatusLabel(document.status)}.`,
-      })
-      invalidateDeals()
-      void queryClient.invalidateQueries({ queryKey: ['admin-documents'] })
     },
   })
 
@@ -219,25 +224,43 @@ export function AdminRentalDealsSection() {
     })
   }
 
+  function handleFinishSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!finishingDealId) {
+      return
+    }
+
+    finishMutation.mutate({
+      dealId: finishingDealId,
+      payload: {
+        actualReturnDate: returnDate,
+        actualReturnTime: returnTime,
+        returnCondition,
+        damageDescription,
+      },
+    })
+  }
+
   const error =
     createMutation.error ??
     refreshMutation.error ??
     cancelMutation.error ??
     confirmMutation.error ??
-    openContractMutation.error ??
-    replaceContractMutation.error ??
-    submitContractMutation.error ??
-    refreshDocumentMutation.error
+    finishMutation.error ??
+    openDocumentMutation.error
 
   return (
     <section className="panel rentals-section">
       <div>
         <p className="eyebrow">Сделки аренды</p>
-        <h2>Оформить аренду и получить оплату</h2>
+        <h2>Оформить аренду и сопровождать оплату</h2>
         <p className="muted">
-          Выберите клиента и свободный велосипед. Система сформирует договор, ссылку на
-          оплату и QR-код. После оплаты договор останется черновиком: проверьте его,
-          при необходимости замените PDF и отправьте на подпись через Подпислон.
+          Выберите клиента и свободный велосипед. Система сформирует и отправит на
+          подписание рамочный договор и акт приёма-передачи. После подписания обоих
+          документов клиент получит ссылку на первую оплату и привязку карты для
+          автоматического продления. По окончании аренды заполните данные возврата и
+          отправьте акт возврата на подписание.
         </p>
       </div>
 
@@ -300,7 +323,7 @@ export function AdminRentalDealsSection() {
           </label>
 
           <label>
-            Срок, дней
+            Срок периода, дней
             <input
               type="number"
               min="1"
@@ -361,10 +384,14 @@ export function AdminRentalDealsSection() {
 
         {selectedBike && daysCount > 0 && (
           <p className="rental-total">
-            Итого: <strong>{formatRubles(totalPreviewKop)}</strong> ·{' '}
+            Стоимость периода: <strong>{formatRubles(totalPreviewKop)}</strong> ·{' '}
             {formatRubles(dailyTotalKop)} / день × {daysCount} сут.
             {selectedBatteries.length > 0 &&
               ` · аккумуляторов: ${selectedBatteries.length}`}
+            <span className="muted">
+              {' '}
+              · при продлении списывается та же сумма за следующие {daysCount} сут.
+            </span>
           </p>
         )}
 
@@ -395,7 +422,7 @@ export function AdminRentalDealsSection() {
             type="submit"
             disabled={createMutation.isPending || !selectedUser || !bikeId}
           >
-            {createMutation.isPending ? 'Создание…' : 'Создать сделку'}
+            {createMutation.isPending ? 'Создание…' : 'Создать сделку и отправить документы'}
           </button>
         </div>
 
@@ -430,13 +457,23 @@ export function AdminRentalDealsSection() {
             : 'неизвестная ошибка'}
         </p>
       )}
-      {dealsQuery.data?.length === 0 && (
-        <p className="muted">Сделок пока нет.</p>
-      )}
+      {dealsQuery.data?.length === 0 && <p className="muted">Сделок пока нет.</p>}
 
       <div className="rental-deal-list">
         {dealsQuery.data?.map((deal) => {
-          const awaitingReview = isAwaitingContractReview(deal)
+          const hasContract =
+            Boolean(deal.documentId) && deal.documentId !== EMPTY_GUID
+          const canCancel =
+            deal.status === 'active' &&
+            deal.paymentStatus !== 'succeeded' &&
+            !deal.cardMask
+          const isFinishing = finishingDealId === deal.id
+          const isBusy =
+            refreshMutation.isPending ||
+            cancelMutation.isPending ||
+            confirmMutation.isPending ||
+            finishMutation.isPending ||
+            openDocumentMutation.isPending
 
           return (
             <article key={deal.id} className="rental-deal-row rental-deal-row--admin">
@@ -460,13 +497,28 @@ export function AdminRentalDealsSection() {
                 <div className="rental-deal-field">
                   <span className="rental-deal-field__label">Период аренды</span>
                   <span>
-                    {formatDateOnly(deal.periodStart)} —{' '}
-                    {formatDateOnly(deal.periodEnd)} · {deal.days} сут.
+                    {formatDateOnly(deal.rentalPeriodStart)} —{' '}
+                    {formatDateOnly(deal.rentalPeriodEnd)} · {deal.days} сут.
                   </span>
                 </div>
                 <div className="rental-deal-field">
-                  <span className="rental-deal-field__label">Сумма</span>
+                  <span className="rental-deal-field__label">Текущий период оплаты</span>
+                  <span>
+                    {formatDateOnly(deal.periodStart)} —{' '}
+                    {formatDateOnly(deal.periodEnd)}
+                  </span>
+                </div>
+                <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Сумма периода</span>
                   <span>{formatRubles(deal.amountKop)}</span>
+                </div>
+                <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Документы</span>
+                  <span>
+                    <span className={statusBadgeClass(signingStatusKey(deal))}>
+                      {signingStatusLabel(deal)}
+                    </span>
+                  </span>
                 </div>
                 <div className="rental-deal-field">
                   <span className="rental-deal-field__label">Оплата</span>
@@ -477,13 +529,56 @@ export function AdminRentalDealsSection() {
                   </span>
                 </div>
                 <div className="rental-deal-field">
-                  <span className="rental-deal-field__label">Договор</span>
+                  <span className="rental-deal-field__label">Автопродление</span>
                   <span>
-                    <span className={statusBadgeClass(adminContractStatusKey(deal))}>
-                      {adminContractStatusLabel(deal)}
-                    </span>
+                    {deal.cardMask
+                      ? `Карта ${deal.cardMask}`
+                      : deal.status === 'active'
+                        ? 'Карта не привязана'
+                        : 'Остановлено'}
+                    {deal.nextPaymentDue && deal.status === 'active' && (
+                      <span className="muted">
+                        {' '}
+                        · следующее списание {formatDateOnly(deal.nextPaymentDue)}
+                      </span>
+                    )}
                   </span>
                 </div>
+                {deal.returnDocumentStatus && (
+                  <>
+                    <div className="rental-deal-field">
+                      <span className="rental-deal-field__label">Возврат</span>
+                      <span>
+                        {formatDateOnly(deal.actualReturnDate)}{' '}
+                        {formatTimeOnly(deal.actualReturnTime)}
+                      </span>
+                    </div>
+                    <div className="rental-deal-field">
+                      <span className="rental-deal-field__label">Акт возврата</span>
+                      <span>
+                        <span className={statusBadgeClass(deal.returnDocumentStatus)}>
+                          {returnStatusLabel(deal)}
+                        </span>
+                      </span>
+                    </div>
+                  </>
+                )}
+                {deal.returnCondition && (
+                  <div className="rental-deal-field rental-deal-field--wide">
+                    <span className="rental-deal-field__label">
+                      Состояние имущества при возврате
+                    </span>
+                    <span>{deal.returnCondition}</span>
+                  </div>
+                )}
+                {deal.damageDescription && (
+                  <div className="rental-deal-field rental-deal-field--wide">
+                    <span className="rental-deal-field__label">
+                      Повреждения, неисправности и утраты
+                    </span>
+                    <span>{deal.damageDescription}</span>
+                  </div>
+                )}
                 {deal.batteries.length > 0 && (
                   <div className="rental-deal-field rental-deal-field--wide">
                     <span className="rental-deal-field__label">Аккумуляторы</span>
@@ -498,83 +593,168 @@ export function AdminRentalDealsSection() {
               </div>
 
               <div className="rental-deal-row__actions">
-                <button
-                  className="button button--ghost"
-                  type="button"
-                  disabled={openContractMutation.isPending}
-                  onClick={() => openContractMutation.mutate(deal)}
-                >
-                  Открыть договор
-                </button>
-                <button
-                  className="button button--ghost"
-                  type="button"
-                  disabled={refreshMutation.isPending}
-                  onClick={() => refreshMutation.mutate(deal.id)}
-                >
-                  Обновить
-                </button>
-                {deal.documentStatus === 'pending' && (
+                {hasContract && (
                   <button
                     className="button button--ghost"
                     type="button"
-                    disabled={refreshDocumentMutation.isPending}
-                    onClick={() => refreshDocumentMutation.mutate(deal.documentId)}
+                    disabled={isBusy}
+                    onClick={() =>
+                      openDocumentMutation.mutate({
+                        documentId: deal.documentId,
+                        signed: deal.documentSigned,
+                        fileName: 'framework-contract',
+                      })
+                    }
                   >
-                    Проверить подпись
+                    Открыть договор
                   </button>
                 )}
-                {awaitingReview && (
-                  <>
-                    <label className="button button--ghost button--file">
-                      Заменить PDF
-                      <input
-                        type="file"
-                        accept="application/pdf"
-                        style={{ display: 'none' }}
-                        disabled={replaceContractMutation.isPending}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0]
-                          event.target.value = ''
-                          if (file) {
-                            replaceContractMutation.mutate({ dealId: deal.id, file })
-                          }
-                        }}
-                      />
-                    </label>
-                    <button
-                      className="button"
-                      type="button"
-                      disabled={submitContractMutation.isPending}
-                      onClick={() => submitContractMutation.mutate(deal.id)}
-                    >
-                      {submitContractMutation.isPending
-                        ? 'Отправка…'
-                        : 'Отправить на подписание'}
-                    </button>
-                  </>
+                {deal.handoverDocumentId && (
+                  <button
+                    className="button button--ghost"
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      openDocumentMutation.mutate({
+                        documentId: deal.handoverDocumentId!,
+                        signed: deal.handoverDocumentSigned,
+                        fileName: 'handover-act',
+                      })
+                    }
+                  >
+                    Открыть акт выдачи
+                  </button>
                 )}
+                {deal.returnDocumentId && (
+                  <button
+                    className="button button--ghost"
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      openDocumentMutation.mutate({
+                        documentId: deal.returnDocumentId!,
+                        signed: deal.returnDocumentSigned,
+                        fileName: 'return-act',
+                      })
+                    }
+                  >
+                    Открыть акт возврата
+                  </button>
+                )}
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => refreshMutation.mutate(deal.id)}
+                >
+                  Обновить статус
+                </button>
                 {import.meta.env.DEV && deal.paymentStatus === 'pending' && (
                   <button
                     className="button button--ghost"
                     type="button"
-                    disabled={confirmMutation.isPending}
+                    disabled={isBusy}
                     onClick={() => confirmMutation.mutate(deal.id)}
                   >
                     Подтвердить оплату
                   </button>
                 )}
-                {deal.status === 'active' && deal.paymentStatus !== 'succeeded' && (
+                {canCancel && (
                   <button
                     className="button button--ghost"
                     type="button"
-                    disabled={cancelMutation.isPending}
+                    disabled={isBusy}
                     onClick={() => cancelMutation.mutate(deal.id)}
                   >
                     Отменить
                   </button>
                 )}
+                {deal.status === 'active' && (
+                  <button
+                    className="button"
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      isFinishing ? setFinishingDealId(null) : startFinishing(deal)
+                    }
+                  >
+                    {isFinishing ? 'Скрыть форму возврата' : 'Закончить аренду'}
+                  </button>
+                )}
               </div>
+
+              {isFinishing && (
+                <form className="rental-finish-form" onSubmit={handleFinishSubmit}>
+                  <div>
+                    <strong>Возврат имущества</strong>
+                    <p className="muted">
+                      Автопродление будет остановлено, а акт возврата с указанными
+                      данными отправится клиенту на подписание.
+                    </p>
+                  </div>
+                  <div className="form-grid">
+                    <label>
+                      Дата фактического возврата
+                      <input
+                        type="date"
+                        max={todayIsoDate()}
+                        value={returnDate}
+                        required
+                        onChange={(event) => setReturnDate(event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Время фактического возврата
+                      <input
+                        type="time"
+                        value={returnTime}
+                        required
+                        onChange={(event) => setReturnTime(event.target.value)}
+                      />
+                    </label>
+                    <label className="field-wide">
+                      Состояние имущества при возврате
+                      <textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={returnCondition}
+                        required
+                        placeholder="Например: без видимых повреждений, комплектация полная"
+                        onChange={(event) => setReturnCondition(event.target.value)}
+                      />
+                    </label>
+                    <label className="field-wide">
+                      Описание повреждений, неисправностей и утрат
+                      <textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={damageDescription}
+                        placeholder="Если повреждений нет — «Нет» или оставьте пустым"
+                        onChange={(event) => setDamageDescription(event.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div className="actions">
+                    <button
+                      className="button"
+                      type="submit"
+                      disabled={finishMutation.isPending}
+                    >
+                      {finishMutation.isPending
+                        ? 'Отправка акта…'
+                        : 'Завершить аренду и отправить акт'}
+                    </button>
+                    <button
+                      className="button button--ghost"
+                      type="button"
+                      disabled={finishMutation.isPending}
+                      onClick={() => setFinishingDealId(null)}
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                </form>
+              )}
             </article>
           )
         })}

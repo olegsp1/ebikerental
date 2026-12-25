@@ -1,4 +1,4 @@
-export type RentalDealStatus = 'active' | 'completed' | 'cancelled' | string
+export type RentalDealStatus = 'active' | 'finished' | 'cancelled' | 'disputed' | string
 
 export type RentalPaymentStatus =
   | 'pending'
@@ -13,6 +13,7 @@ export type RentalDocumentStatus =
   | 'signed'
   | 'expired'
   | 'cancelled'
+  | 'missing'
   | string
 
 export interface RentalBattery {
@@ -35,6 +36,8 @@ export interface RentalDeal {
   bikeInventoryNo: string
   periodStart: string
   periodEnd: string
+  rentalPeriodStart: string
+  rentalPeriodEnd: string
   days: number
   dailyPriceKop: number
   amountKop: number
@@ -45,9 +48,21 @@ export interface RentalDeal {
   paymentStatus: RentalPaymentStatus
   paymentUrl: string | null
   qrCodeDataUrl: string | null
+  cardMask: string | null
+  nextPaymentDue: string | null
   documentId: string
   documentStatus: RentalDocumentStatus
   documentSigned: boolean
+  handoverDocumentId: string | null
+  handoverDocumentStatus: RentalDocumentStatus | null
+  handoverDocumentSigned: boolean
+  returnDocumentId: string | null
+  returnDocumentStatus: RentalDocumentStatus | null
+  returnDocumentSigned: boolean
+  actualReturnDate: string | null
+  actualReturnTime: string | null
+  returnCondition: string | null
+  damageDescription: string | null
   batteries: RentalBattery[]
   batteriesDailyPriceKop: number
 }
@@ -58,4 +73,11 @@ export interface CreateRentalDealPayload {
   startDate: string | null
   days: number
   batteryIds: string[]
+}
+
+export interface FinishRentalDealPayload {
+  actualReturnDate: string
+  actualReturnTime: string
+  returnCondition: string
+  damageDescription: string
 }

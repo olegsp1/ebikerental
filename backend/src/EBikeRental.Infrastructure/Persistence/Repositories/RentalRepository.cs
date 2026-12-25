@@ -25,10 +25,32 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         CancellationToken cancellationToken = default)
         => db.Rentals.AddAsync(rental, cancellationToken).AsTask();
 
+    public Task AddRentalActAsync(
+        RentalAct act,
+        CancellationToken cancellationToken = default)
+        => db.RentalActs.AddAsync(act, cancellationToken).AsTask();
+
     public Task AddPaymentAsync(
         Payment payment,
         CancellationToken cancellationToken = default)
         => db.Payments.AddAsync(payment, cancellationToken).AsTask();
+
+    public Task AddPaymentMethodAsync(
+        PaymentMethod paymentMethod,
+        CancellationToken cancellationToken = default)
+        => db.PaymentMethods.AddAsync(paymentMethod, cancellationToken).AsTask();
+
+    public Task<PaymentMethod?> GetPaymentMethodByTokenAsync(
+        Guid userId,
+        string provider,
+        string token,
+        CancellationToken cancellationToken = default)
+        => db.PaymentMethods.FirstOrDefaultAsync(
+            method =>
+                method.UserId == userId &&
+                method.Provider == provider &&
+                method.Token == token,
+            cancellationToken);
 
     public Task<Rental?> GetRentalAsync(
         Guid id,
@@ -38,6 +60,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
             .Include(rental => rental.Batteries)
+            .Include(rental => rental.Acts)
+                .ThenInclude(act => act.Document)
             .FirstOrDefaultAsync(rental => rental.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<Rental>> GetRentalsAsync(
@@ -48,6 +72,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
             .Include(rental => rental.Batteries)
+            .Include(rental => rental.Acts)
+                .ThenInclude(act => act.Document)
             .OrderByDescending(rental => rental.StartedAt)
             .ToListAsync(cancellationToken);
 
@@ -60,6 +86,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
             .Include(rental => rental.Batteries)
+            .Include(rental => rental.Acts)
+                .ThenInclude(act => act.Document)
             .Where(rental => rental.UserId == userId)
             .OrderByDescending(rental => rental.StartedAt)
             .ToListAsync(cancellationToken);
@@ -67,13 +95,39 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
     public Task<Payment?> GetPaymentAsync(
         Guid paymentId,
         CancellationToken cancellationToken = default)
-        => db.Payments.FirstOrDefaultAsync(payment => payment.Id == paymentId, cancellationToken);
+        => db.Payments
+            .Include(payment => payment.Method)
+            .FirstOrDefaultAsync(payment => payment.Id == paymentId, cancellationToken);
 
     public Task<Payment?> GetLatestPaymentAsync(
         Guid rentalId,
         CancellationToken cancellationToken = default)
         => db.Payments
+            .Include(payment => payment.Method)
             .Where(payment => payment.RentalId == rentalId)
+            .OrderByDescending(payment => payment.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<Payment?> GetPaymentForPeriodAsync(
+        Guid rentalId,
+        DateOnly periodStart,
+        CancellationToken cancellationToken = default)
+        => db.Payments
+            .Include(payment => payment.Method)
+            .Where(payment =>
+                payment.RentalId == rentalId &&
+                payment.PeriodStart == periodStart)
+            .OrderByDescending(payment => payment.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<Payment?> GetLatestSucceededPaymentAsync(
+        Guid rentalId,
+        CancellationToken cancellationToken = default)
+        => db.Payments
+            .Include(payment => payment.Method)
+            .Where(payment =>
+                payment.RentalId == rentalId &&
+                payment.Status == PaymentStatus.Succeeded)
             .OrderByDescending(payment => payment.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -88,6 +142,48 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .OrderBy(payment => payment.CreatedAt)
             .Select(payment => payment.RentalId)
             .Distinct()
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> GetRentalIdsWithPendingSigningAsync(
+        int limit,
+        CancellationToken cancellationToken = default)
+        => await db.Rentals
+            .AsNoTracking()
+            .Where(rental =>
+                rental.ContractDocument.Status == DocumentStatus.Pending ||
+                rental.Acts.Any(act =>
+                    act.Document != null &&
+                    act.Document.Status == DocumentStatus.Pending) ||
+                (rental.Status == RentalStatus.Active &&
+                 rental.NextPaymentDue == null &&
+                 rental.ContractDocument.Status == DocumentStatus.Signed &&
+                 rental.Acts.Any(act =>
+                     act.ActType == ActType.Handover &&
+                     act.Document != null &&
+                     act.Document.Status == DocumentStatus.Signed)))
+            .OrderBy(rental => rental.StartedAt)
+            .Select(rental => rental.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> GetDueRenewalRentalIdsAsync(
+        DateOnly today,
+        int limit,
+        CancellationToken cancellationToken = default)
+        => await db.Rentals
+            .AsNoTracking()
+            .Where(rental =>
+                rental.Status == RentalStatus.Active &&
+                rental.NextPaymentDue != null &&
+                rental.NextPaymentDue <= today &&
+                rental.ContractDocument.Status == DocumentStatus.Signed &&
+                rental.Acts.Any(act =>
+                    act.ActType == ActType.Handover &&
+                    act.Document != null &&
+                    act.Document.Status == DocumentStatus.Signed))
+            .OrderBy(rental => rental.NextPaymentDue)
+            .Select(rental => rental.Id)
             .Take(limit)
             .ToListAsync(cancellationToken);
 

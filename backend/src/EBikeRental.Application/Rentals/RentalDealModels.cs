@@ -14,6 +14,13 @@ public sealed record CreateRentalDealCommand(
     int Days,
     IReadOnlyList<Guid>? BatteryIds = null);
 
+public sealed record FinishRentalDealCommand(
+    Guid RentalId,
+    DateOnly ActualReturnDate,
+    TimeOnly ActualReturnTime,
+    string ReturnCondition,
+    string DamageDescription);
+
 public sealed record RentalBatteryView(
     Guid BatteryId,
     string Brand,
@@ -33,6 +40,8 @@ public sealed record RentalDealView(
     string BikeInventoryNo,
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
+    DateOnly RentalPeriodStart,
+    DateOnly RentalPeriodEnd,
     int Days,
     int DailyPriceKop,
     int AmountKop,
@@ -43,9 +52,21 @@ public sealed record RentalDealView(
     string PaymentStatus,
     string? PaymentUrl,
     string? QrCodeDataUrl,
+    string? CardMask,
+    DateOnly? NextPaymentDue,
     Guid DocumentId,
     string DocumentStatus,
     bool DocumentSigned,
+    Guid? HandoverDocumentId,
+    string? HandoverDocumentStatus,
+    bool HandoverDocumentSigned,
+    Guid? ReturnDocumentId,
+    string? ReturnDocumentStatus,
+    bool ReturnDocumentSigned,
+    DateOnly? ActualReturnDate,
+    TimeOnly? ActualReturnTime,
+    string? ReturnCondition,
+    string? DamageDescription,
     IReadOnlyList<RentalBatteryView> Batteries,
     int BatteriesDailyPriceKop);
 

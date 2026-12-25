@@ -1658,14 +1658,24 @@ textarea {
   cursor: pointer;
 }
 
-.status-badge--signed {
+.status-badge--signed,
+.status-badge--succeeded,
+.status-badge--active {
   color: var(--black);
   background: var(--light);
   border-color: var(--light);
 }
 
+.status-badge--finished,
+.status-badge--missing {
+  color: var(--light);
+  background: var(--slate);
+  border-color: var(--gray);
+}
+
 .status-badge--cancelled,
-.status-badge--expired {
+.status-badge--expired,
+.status-badge--failed {
   color: var(--light);
   background: var(--red);
   border-color: var(--red);
@@ -1836,6 +1846,17 @@ textarea {
 .rental-deal-row--admin .rental-deal-row__actions {
   padding-top: 0.75rem;
   border-top: 1px solid var(--border);
+}
+
+.rental-finish-form {
+  display: grid;
+  gap: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+
+.rental-finish-form p {
+  margin: 0.25rem 0 0;
 }
 
 .rental-deal-row--account {

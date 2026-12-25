@@ -52,10 +52,21 @@ public sealed class RentalPaymentPollingService(
         if (result.Checked > 0)
         {
             logger.LogInformation(
-                "Checked {Checked} pending rental payments: {Succeeded} paid, {Failed} errors.",
+                "Checked {Checked} pending rental deals: {Succeeded} paid, {Failed} errors.",
                 result.Checked,
                 result.Succeeded,
                 result.Failed);
+        }
+
+        var renewals = await service.ProcessDueRenewalsAsync(cancellationToken);
+
+        if (renewals.Checked > 0)
+        {
+            logger.LogInformation(
+                "Processed {Checked} due rental renewals: {Succeeded} charged, {Failed} errors.",
+                renewals.Checked,
+                renewals.Succeeded,
+                renewals.Failed);
         }
     }
 }

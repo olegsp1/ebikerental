@@ -6,7 +6,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Documents\contract-template.html" LogicalName="EBikeRental.Infrastructure.contract-template.html" />
+    <EmbeddedResource Include="Documents\framework-contract-template.html" LogicalName="EBikeRental.Infrastructure.framework-contract-template.html" />
+    <EmbeddedResource Include="Documents\handover-act-template.html" LogicalName="EBikeRental.Infrastructure.handover-act-template.html" />
+    <EmbeddedResource Include="Documents\return-act-template.html" LogicalName="EBikeRental.Infrastructure.return-act-template.html" />
   </ItemGroup>
 
   <ItemGroup>

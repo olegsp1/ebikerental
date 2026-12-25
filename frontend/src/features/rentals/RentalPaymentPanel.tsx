@@ -1,5 +1,12 @@
 import { formatRubles } from '../bikes/bikeDisplay'
-import { formatDateOnly, paymentStatusLabel, statusBadgeClass } from './rentalDisplay'
+import {
+  formatDateOnly,
+  paymentStatusLabel,
+  recurringStatusLabel,
+  signingStatusKey,
+  signingStatusLabel,
+  statusBadgeClass,
+} from './rentalDisplay'
 import type { RentalDeal } from '../../types/rental'
 
 interface RentalPaymentPanelProps {
@@ -7,10 +14,13 @@ interface RentalPaymentPanelProps {
 }
 
 export function RentalPaymentPanel({ deal }: RentalPaymentPanelProps) {
+  const showPaymentLink =
+    deal.paymentStatus === 'pending' && Boolean(deal.paymentUrl)
+
   return (
     <div className="rental-payment">
       <div className="rental-payment__info">
-        <p className="eyebrow">Оплата аренды</p>
+        <p className="eyebrow">Оплата и продление</p>
         <h3>
           {formatRubles(deal.amountKop)} · {deal.days} сут.
         </h3>
@@ -26,32 +36,52 @@ export function RentalPaymentPanel({ deal }: RentalPaymentPanelProps) {
           </p>
         )}
         <p className="muted">
-          Период: {formatDateOnly(deal.periodStart)} — {formatDateOnly(deal.periodEnd)}
+          Период аренды: {formatDateOnly(deal.rentalPeriodStart)} —{' '}
+          {formatDateOnly(deal.rentalPeriodEnd)}
+        </p>
+        <p className="muted">
+          Текущий период оплаты: {formatDateOnly(deal.periodStart)} —{' '}
+          {formatDateOnly(deal.periodEnd)}
         </p>
         <p>
-          Статус:{' '}
+          Подписание:{' '}
+          <span className={statusBadgeClass(signingStatusKey(deal))}>
+            {signingStatusLabel(deal)}
+          </span>
+        </p>
+        <p>
+          Статус оплаты:{' '}
           <span className={statusBadgeClass(deal.paymentStatus)}>
             {paymentStatusLabel(deal.paymentStatus)}
           </span>
         </p>
+        <p className="muted">{recurringStatusLabel(deal)}</p>
+        {deal.nextPaymentDue && deal.status === 'active' && (
+          <p className="muted">
+            Следующее продление: {formatDateOnly(deal.nextPaymentDue)}
+          </p>
+        )}
 
-        {deal.paymentUrl ? (
+        {showPaymentLink ? (
           <p className="rental-payment__link">
             <a
               className="button button--ghost"
-              href={deal.paymentUrl}
+              href={deal.paymentUrl ?? undefined}
               target="_blank"
               rel="noreferrer"
             >
               Открыть ссылку на оплату
             </a>
           </p>
-        ) : (
-          <p className="muted">Ссылка на оплату пока недоступна.</p>
-        )}
+        ) : deal.paymentStatus === 'missing' ? (
+          <p className="muted">
+            Оплата будет создана автоматически после подписания договора и акта
+            приёма-передачи.
+          </p>
+        ) : null}
       </div>
 
-      {deal.qrCodeDataUrl && (
+      {showPaymentLink && deal.qrCodeDataUrl && (
         <figure className="rental-payment__qr">
           <img src={deal.qrCodeDataUrl} alt="QR-код для оплаты" />
           <figcaption className="muted">Отсканируйте в приложении банка</figcaption>

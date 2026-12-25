@@ -10,6 +10,10 @@ public sealed class RentalAct
     public Guid? DocumentId { get; set; }
     public string? Checklist { get; set; }
     public string[]? PhotoKeys { get; set; }
+    public DateOnly? ActualReturnDate { get; set; }
+    public TimeOnly? ActualReturnTime { get; set; }
+    public string? ReturnCondition { get; set; }
+    public string? DamageDescription { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     public Rental Rental { get; set; } = null!;

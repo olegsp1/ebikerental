@@ -14,7 +14,19 @@ public interface IRentalRepository
 
     Task AddRentalAsync(Rental rental, CancellationToken cancellationToken = default);
 
+    Task AddRentalActAsync(RentalAct act, CancellationToken cancellationToken = default);
+
     Task AddPaymentAsync(Payment payment, CancellationToken cancellationToken = default);
+
+    Task AddPaymentMethodAsync(
+        PaymentMethod paymentMethod,
+        CancellationToken cancellationToken = default);
+
+    Task<PaymentMethod?> GetPaymentMethodByTokenAsync(
+        Guid userId,
+        string provider,
+        string token,
+        CancellationToken cancellationToken = default);
 
     Task<Rental?> GetRentalAsync(Guid id, CancellationToken cancellationToken = default);
 
@@ -32,7 +44,25 @@ public interface IRentalRepository
         Guid rentalId,
         CancellationToken cancellationToken = default);
 
+    Task<Payment?> GetPaymentForPeriodAsync(
+        Guid rentalId,
+        DateOnly periodStart,
+        CancellationToken cancellationToken = default);
+
+    Task<Payment?> GetLatestSucceededPaymentAsync(
+        Guid rentalId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Guid>> GetRentalsWithPendingPaymentsAsync(
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Guid>> GetRentalIdsWithPendingSigningAsync(
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Guid>> GetDueRenewalRentalIdsAsync(
+        DateOnly today,
         int limit,
         CancellationToken cancellationToken = default);
 

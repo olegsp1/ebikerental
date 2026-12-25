@@ -14,9 +14,10 @@ public sealed class RentalDealServiceTests
         new(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task CreateAsync_CreatesDraftPaymentAndReservesBike()
+    public async Task CreateAsync_SendsDocumentsForSigningWithoutCreatingPayment()
     {
         var fixture = new Fixture();
+
         var result = await fixture.Service.CreateAsync(
             new CreateRentalDealCommand(
                 fixture.User.Id,
@@ -31,112 +32,86 @@ public sealed class RentalDealServiceTests
         Assert.Equal(14, result.Days);
         Assert.Equal(new DateOnly(2026, 12, 10), result.PeriodStart);
         Assert.Equal(new DateOnly(2026, 12, 23), result.PeriodEnd);
+        Assert.Equal(new DateOnly(2026, 12, 10), result.RentalPeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 23), result.RentalPeriodEnd);
+        Assert.Equal("active", result.Status);
+        Assert.Equal(Guid.Empty, result.PaymentId);
+        Assert.Equal("missing", result.PaymentStatus);
+        Assert.Null(result.PaymentUrl);
+        Assert.Null(result.QrCodeDataUrl);
+        Assert.Null(result.CardMask);
+        Assert.Null(result.NextPaymentDue);
+        Assert.Equal("pending", result.DocumentStatus);
+        Assert.Equal("pending", result.HandoverDocumentStatus);
+        Assert.False(result.DocumentSigned);
+        Assert.False(result.HandoverDocumentSigned);
+
         Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
-        Assert.Equal("draft", result.DocumentStatus);
-        Assert.Equal("pending", result.PaymentStatus);
-        Assert.Equal("https://pay.tbank.test/1", result.PaymentUrl);
-        Assert.StartsWith("data:image/png", result.QrCodeDataUrl);
+        Assert.Empty(fixture.Rentals.Payments);
+        Assert.Equal(0, fixture.TBank.InitCalls);
+        Assert.Equal(0, fixture.TBank.ChargeCalls);
 
         var rental = Assert.Single(fixture.Rentals.Rentals);
         Assert.Equal(RentalStatus.Active, rental.Status);
-        Assert.Equal(50_000, rental.DailyPriceKop);
         Assert.Equal(500_000, rental.DepositKop);
+        Assert.Equal(50_000, rental.DailyPriceKop);
+        Assert.Equal(new DateOnly(2026, 12, 10), rental.StartDate);
+        Assert.Equal(14, rental.TermDays);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Equal(rental.ContractDocumentId, fixture.Documents.Documents[0].Id);
+        var handover = Assert.Single(rental.Acts);
+        Assert.Equal(ActType.Handover, handover.ActType);
+        Assert.Equal(fixture.Documents.Documents[1].Id, handover.DocumentId);
 
-        var payment = Assert.Single(fixture.Rentals.Payments);
-        Assert.Equal(700_000, payment.AmountKop);
-        Assert.Equal(PaymentKind.Daily, payment.Kind);
-        Assert.Equal("payment-1", payment.ProviderTxId);
-        Assert.Equal(1, fixture.TBank.InitCalls);
-        Assert.Equal(700_000, fixture.TBank.LastAmountKop);
+        Assert.Equal(2, fixture.Documents.Documents.Count);
+        Assert.Equal(2, fixture.Documents.SubmitCalls);
+        Assert.Equal(DocumentKind.RentalContract, fixture.Documents.Documents[0].Kind);
+        Assert.Equal(DocumentKind.HandoverAct, fixture.Documents.Documents[1].Kind);
+        Assert.All(
+            fixture.Documents.Documents,
+            document => Assert.Equal(DocumentStatus.Pending, document.Status));
+        Assert.Contains(
+            "handover-act-",
+            fixture.Documents.CreatedFileNames[1],
+            StringComparison.Ordinal);
 
-        var draft = Assert.Single(fixture.Documents.Drafts);
-        Assert.Equal(DocumentStatus.Draft, draft.Status);
-        Assert.Equal(DocumentKind.RentalContract, draft.Kind);
-        Assert.Equal(3, fixture.Documents.LastContent!.Length);
+        Assert.Equal(["framework", "handover"], fixture.ContractGenerator.Calls);
+        var data = fixture.ContractGenerator.LastData!;
+        Assert.Equal(700_000, data.TotalKop);
+        Assert.StartsWith("ДП-", data.ContractNumber);
+        Assert.EndsWith("/АП", data.HandoverActNumber);
+        Assert.EndsWith("/АС", data.ReturnActNumber);
+        Assert.Null(data.Return);
     }
 
     [Fact]
-    public async Task CreateAsync_UsesDailyPriceIgnoringPriceWithoutDiscount()
+    public async Task CreateAsync_UsesBusinessDateNearUtcMidnight()
     {
-        var fixture = new Fixture();
-        fixture.Bike.DailyPriceWithoutDiscountKop = 70_000;
+        // 21:30 UTC on Dec 24 is already 00:30 on Dec 25 in Moscow (UTC+3).
+        var fixture = new Fixture(new DateTimeOffset(2026, 12, 24, 21, 30, 0, TimeSpan.Zero));
 
         var result = await fixture.Service.CreateAsync(
             new CreateRentalDealCommand(
                 fixture.User.Id,
                 fixture.Bike.Id,
-                new DateOnly(2026, 12, 10),
-                Days: 2),
+                StartDate: null,
+                Days: 1),
             null,
             null);
 
         Assert.NotNull(result);
-        Assert.Equal(100_000, result!.AmountKop);
-        Assert.Equal(100_000, fixture.TBank.LastAmountKop);
-        Assert.Equal(50_000, fixture.ContractGenerator.LastData!.DailyPriceKop);
-        Assert.Equal(100_000, fixture.ContractGenerator.LastData!.TotalKop);
-
-        var rental = Assert.Single(fixture.Rentals.Rentals);
-        Assert.Equal(50_000, rental.DailyPriceKop);
+        Assert.Equal(new DateOnly(2026, 12, 25), result!.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 25), result.RentalPeriodStart);
+        var data = fixture.ContractGenerator.LastData!;
+        Assert.Equal(new DateOnly(2026, 12, 25), data.ContractDate);
+        Assert.Contains("ДП-20261225-", data.ContractNumber, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task CreateAsync_FillsPassportDataIntoContract()
+    public async Task CreateAsync_UsesDailyPriceIgnoringDiscountAndSnapshotsBatteries()
     {
         var fixture = new Fixture();
-        fixture.Passports.Data = new PassportData(
-            "1234",
-            "567890",
-            "ОВД района",
-            new DateOnly(2015, 3, 1),
-            "770-001");
-
-        await fixture.Service.CreateAsync(
-            new CreateRentalDealCommand(
-                fixture.User.Id,
-                fixture.Bike.Id,
-                new DateOnly(2026, 12, 10),
-                Days: 1),
-            null,
-            null);
-
-        Assert.NotNull(fixture.ContractGenerator.LastData);
-        Assert.Equal("1234", fixture.ContractGenerator.LastData!.PassportSeries);
-        Assert.Equal("567890", fixture.ContractGenerator.LastData!.PassportNumber);
-        Assert.Equal("ОВД района", fixture.ContractGenerator.LastData!.PassportIssuedBy);
-        Assert.Equal(new DateOnly(2015, 3, 1), fixture.ContractGenerator.LastData!.PassportIssueDate);
-    }
-
-    [Fact]
-    public async Task CreateAsync_FillsBikeContractFieldsIntoContract()
-    {
-        var fixture = new Fixture();
-        fixture.Bike.Charger = "Elvira 54.6V 2A";
-        fixture.Bike.ChargerValueKop = 150_000;
-        fixture.Bike.ValueKop = 2_000_000;
-        fixture.Bike.LossPenaltyKop = 1_500_000;
-
-        await fixture.Service.CreateAsync(
-            new CreateRentalDealCommand(
-                fixture.User.Id,
-                fixture.Bike.Id,
-                new DateOnly(2026, 12, 10),
-                Days: 1),
-            null,
-            null);
-
-        var contract = fixture.ContractGenerator.LastData!;
-        Assert.Equal("Elvira 54.6V 2A", contract.Charger);
-        Assert.Equal(150_000, contract.ChargerValueKop);
-        Assert.Equal(2_000_000, contract.BikeValueKop);
-        Assert.Equal(1_500_000, contract.BikeLossPenaltyKop);
-        Assert.NotEqual(fixture.Bike.DepositKop, contract.BikeValueKop);
-    }
-
-    [Fact]
-    public async Task CreateAsync_AddsSelectedBatteriesToTotalAndSnapshotsThem()
-    {
-        var fixture = new Fixture();
+        fixture.Bike.DailyPriceWithoutDiscountKop = 70_000;
         var first = fixture.AddBattery(
             "Elvira",
             "48V 12Ah",
@@ -163,13 +138,13 @@ public sealed class RentalDealServiceTests
             null);
 
         Assert.NotNull(result);
-        // (50 000 bike + 10 000 + 15 000 batteries) * 3 days
         Assert.Equal(225_000, result!.AmountKop);
-        Assert.Equal(225_000, fixture.TBank.LastAmountKop);
         Assert.Equal(25_000, result.BatteriesDailyPriceKop);
         Assert.Equal(2, result.Batteries.Count);
+        Assert.Equal(0, fixture.TBank.InitCalls);
 
         var rental = Assert.Single(fixture.Rentals.Rentals);
+        Assert.Equal(50_000, rental.DailyPriceKop);
         Assert.Equal(2, rental.Batteries.Count);
         var snapshot = Assert.Single(rental.Batteries, item => item.BatteryId == first.Id);
         Assert.Equal("Elvira", snapshot.Brand);
@@ -179,13 +154,51 @@ public sealed class RentalDealServiceTests
         Assert.Equal(1_500_000, snapshot.ValueKop);
         Assert.Equal(2_000_000, snapshot.LossPenaltyKop);
 
-        var contract = fixture.ContractGenerator.LastData!;
-        Assert.Equal(225_000, contract.TotalKop);
-        Assert.Equal(2, contract.Batteries.Count);
-        Assert.Contains(contract.Batteries, item => item.CompatibleModels == "Elvira City 26");
-        Assert.Contains(
-            contract.Batteries,
-            item => item.LossPenaltyKop == 2_500_000);
+        var data = fixture.ContractGenerator.LastData!;
+        Assert.Equal(225_000, data.TotalKop);
+        Assert.Equal(2, data.Batteries.Count);
+        Assert.Contains(data.Batteries, item => item.CompatibleModels == "Elvira City 26");
+        Assert.Contains(data.Batteries, item => item.LossPenaltyKop == 2_500_000);
+    }
+
+    [Fact]
+    public async Task CreateAsync_FillsPassportBikeAndChargerFieldsIntoDocumentData()
+    {
+        var fixture = new Fixture();
+        fixture.Passports.Data = new PassportData(
+            "1234",
+            "567890",
+            "ОВД района",
+            new DateOnly(2015, 3, 1),
+            "770-001",
+            "г. Чебоксары, ул. Ленина, д. 1",
+            "г. Чебоксары, ул. Мира, д. 2");
+        fixture.Bike.Charger = "Elvira 54.6V 2A";
+        fixture.Bike.ChargerValueKop = 150_000;
+        fixture.Bike.ValueKop = 2_000_000;
+        fixture.Bike.LossPenaltyKop = 1_500_000;
+
+        await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 1),
+            null,
+            null);
+
+        var data = fixture.ContractGenerator.LastData!;
+        Assert.Equal("1234", data.PassportSeries);
+        Assert.Equal("567890", data.PassportNumber);
+        Assert.Equal("ОВД района", data.PassportIssuedBy);
+        Assert.Equal(new DateOnly(2015, 3, 1), data.PassportIssueDate);
+        Assert.Equal("г. Чебоксары, ул. Ленина, д. 1", data.PassportRegistration);
+        Assert.Equal("г. Чебоксары, ул. Мира, д. 2", data.CustomerActualAddress);
+        Assert.Equal("Elvira 54.6V 2A", data.Charger);
+        Assert.Equal(150_000, data.ChargerValueKop);
+        Assert.Equal(2_000_000, data.BikeValueKop);
+        Assert.Equal(1_500_000, data.BikeLossPenaltyKop);
+        Assert.NotEqual(fixture.Bike.DepositKop, data.BikeValueKop);
     }
 
     [Fact]
@@ -225,6 +238,7 @@ public sealed class RentalDealServiceTests
         Assert.Equal("battery_inactive", disabled.Code);
 
         Assert.Empty(fixture.Rentals.Rentals);
+        Assert.Empty(fixture.Documents.Documents);
         Assert.Equal(0, fixture.TBank.InitCalls);
     }
 
@@ -248,6 +262,7 @@ public sealed class RentalDealServiceTests
 
         Assert.Equal("bike_unavailable", exception.Code);
         Assert.Empty(fixture.Rentals.Payments);
+        Assert.Empty(fixture.Documents.Documents);
         Assert.Equal(0, fixture.TBank.InitCalls);
     }
 
@@ -272,43 +287,176 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
-    public async Task RefreshAsync_OnConfirmedPayment_KeepsContractDraftForReview()
+    public async Task RefreshAsync_DoesNotCreatePaymentUntilBothPrimaryDocumentsSigned()
     {
         var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
-        fixture.TBank.State = new TBankPaymentState("payment-1", "CONFIRMED", true, false);
+        var created = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 14),
+            null,
+            null);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        rental.ContractDocument.Status = DocumentStatus.Signed;
+        rental.ContractDocument.SignedAt = Now;
+
+        var partial = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(partial);
+        Assert.True(partial!.DocumentSigned);
+        Assert.False(partial.HandoverDocumentSigned);
+        Assert.Equal("missing", partial.PaymentStatus);
+        Assert.Empty(fixture.Rentals.Payments);
+        Assert.Equal(0, fixture.TBank.InitCalls);
+
+        var handover = Assert.Single(rental.Acts);
+        handover.Document!.Status = DocumentStatus.Signed;
+        handover.Document.SignedAt = Now;
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal("pending", result!.PaymentStatus);
+        Assert.Equal(1, fixture.TBank.InitCalls);
+        var receipt = Assert.Single(fixture.Rentals.Payments);
+        Assert.Equal(700_000, receipt.AmountKop);
+        Assert.Equal(PaymentKind.Daily, receipt.Kind);
+        Assert.Equal(new DateOnly(2026, 12, 10), receipt.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 23), receipt.PeriodEnd);
+        Assert.Equal(PaymentStatus.Pending, receipt.Status);
+        Assert.Equal("payment-1", receipt.ProviderTxId);
+        Assert.Equal("https://pay.tbank.test/1", receipt.PaymentUrl);
+
+        var request = Assert.Single(fixture.TBank.InitRequests);
+        Assert.True(request.Recurrent);
+        Assert.Equal(fixture.User.Id.ToString("N"), request.CustomerKey);
+        Assert.Null(request.OperationInitiatorType);
+        Assert.Equal("https://pay.tbank.test/1", result.PaymentUrl);
+        Assert.StartsWith("data:image/png", result.QrCodeDataUrl);
+        Assert.Equal(Guid.Empty, created!.PaymentId);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_OnConfirmedInitialPayment_StoresRebillIdAndNextDue()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+
+        await fixture.Service.RefreshAsync(rental.Id);
+        Assert.Null(rental.NextPaymentDue);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false,
+            RebillId: "rebill-1",
+            CardMask: "2200 **** **** 1234",
+            CardBrand: "Visa");
 
         var result = await fixture.Service.RefreshAsync(rental.Id);
 
         Assert.NotNull(result);
         Assert.Equal(PaymentStatus.Succeeded, payment.Status);
-        Assert.NotNull(payment.PaidAt);
-        Assert.Equal(0, fixture.Documents.SubmitCalls);
-        Assert.Equal(DocumentStatus.Draft, rental.ContractDocument.Status);
-        Assert.Equal("draft", result!.DocumentStatus);
+        Assert.Equal(Now, payment.PaidAt);
+        Assert.NotNull(payment.MethodId);
+        Assert.Equal(new DateOnly(2026, 12, 24), rental.NextPaymentDue);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal("tbank", method.Provider);
+        Assert.Equal("rebill-1", method.Token);
+        Assert.Equal("2200 **** **** 1234", method.CardMask);
+        Assert.Equal("Visa", method.CardBrand);
+        Assert.True(method.IsDefault);
+        Assert.Equal(method.Id, payment.MethodId);
+        Assert.Equal("succeeded", result!.PaymentStatus);
+        Assert.Equal("2200 **** **** 1234", result.CardMask);
+        Assert.Equal(new DateOnly(2026, 12, 24), result.NextPaymentDue);
+        Assert.Null(result.PaymentUrl);
+        Assert.Null(result.QrCodeDataUrl);
+
+        await fixture.Service.RefreshAsync(rental.Id);
+        Assert.Single(fixture.Rentals.PaymentMethods);
     }
 
     [Fact]
-    public async Task ConfirmPaymentAsync_MarksPaidWithoutSubmittingContract()
+    public async Task RefreshAsync_OnFailedInitialPayment_CancelsRentalAndReleasesBike()
     {
         var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
+        await fixture.CreateDealAsync(days: 7);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+        fixture.TBank.State = new TBankPaymentState("payment-1", "REJECTED", false, true);
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+        Assert.Equal(RentalStatus.Cancelled, rental.Status);
+        Assert.Equal(Now, rental.EndedAt);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
+        Assert.Equal("cancelled", result!.Status);
+        Assert.Equal("failed", result.PaymentStatus);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SyncsPendingDocumentsBeforeCreatingPayment()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 2);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(2, fixture.Documents.RefreshCalls);
+        Assert.True(result!.DocumentSigned);
+        Assert.True(result.HandoverDocumentSigned);
+        Assert.Equal("pending", result.PaymentStatus);
+        Assert.Single(fixture.Rentals.Payments);
+        Assert.Equal(1, fixture.TBank.InitCalls);
+    }
+
+    [Fact]
+    public async Task ConfirmPaymentAsync_SavesSandboxRecurringCard()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
 
         var result = await fixture.Service.ConfirmPaymentAsync(rental.Id);
 
         Assert.NotNull(result);
         Assert.Equal(PaymentStatus.Succeeded, payment.Status);
         Assert.NotNull(payment.PaidAt);
-        Assert.Equal(0, fixture.Documents.SubmitCalls);
-        Assert.Equal(DocumentStatus.Draft, rental.ContractDocument.Status);
-        Assert.Equal("draft", result!.DocumentStatus);
+        Assert.Equal("succeeded", result!.PaymentStatus);
+        Assert.Equal("0000 **** **** 0000", result.CardMask);
+        Assert.Equal(new DateOnly(2026, 12, 24), rental.NextPaymentDue);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal($"sandbox-{payment.Id:N}", method.Token);
+        Assert.Equal(method.Id, payment.MethodId);
     }
 
     [Fact]
     public async Task GetAndConfirmByPaymentId_ResolveDealByAcquiringOrderId()
     {
         var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
+        await fixture.CreateDealAsync(days: 14);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
 
         var found = await fixture.Service.GetByPaymentIdAsync(payment.Id);
         Assert.NotNull(found);
@@ -323,88 +471,33 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
-    public async Task SubmitContractAsync_AfterPayment_SubmitsDraft()
+    public async Task CancelAsync_BeforePayment_CancelsRentalAndReleasesBike()
     {
         var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
-        payment.Status = PaymentStatus.Succeeded;
-        payment.PaidAt = Now;
+        await fixture.CreateDealAsync(days: 7);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
 
-        var result = await fixture.Service.SubmitContractAsync(
-            rental.Id,
-            "127.0.0.1",
-            "unit-test");
+        var result = await fixture.Service.CancelAsync(rental.Id);
 
         Assert.NotNull(result);
-        Assert.Equal(1, fixture.Documents.SubmitCalls);
-        Assert.Equal(DocumentStatus.Pending, rental.ContractDocument.Status);
-        Assert.Equal("pending", result!.DocumentStatus);
-    }
-
-    [Fact]
-    public async Task SubmitContractAsync_RejectsUnpaidDeal()
-    {
-        var fixture = new Fixture();
-        var (rental, _) = fixture.AddPendingDeal();
-
-        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
-            fixture.Service.SubmitContractAsync(rental.Id, null, null));
-
-        Assert.Equal("payment_not_succeeded", exception.Code);
-        Assert.Equal(409, exception.StatusCode);
-        Assert.Equal(0, fixture.Documents.SubmitCalls);
-        Assert.Equal(DocumentStatus.Draft, rental.ContractDocument.Status);
-    }
-
-    [Fact]
-    public async Task ReplaceContractAsync_ReplacesDraftContent()
-    {
-        var fixture = new Fixture();
-        var (rental, _) = fixture.AddPendingDeal();
-        var content = new byte[] { 9, 8, 7 };
-
-        var result = await fixture.Service.ReplaceContractAsync(rental.Id, content);
-
-        Assert.NotNull(result);
-        Assert.Equal(1, fixture.Documents.ReplaceCalls);
-        Assert.Equal(content, fixture.Documents.LastReplacedContent);
-    }
-
-    [Fact]
-    public async Task ReplaceContractAsync_RejectsSubmittedContract()
-    {
-        var fixture = new Fixture();
-        var (rental, _) = fixture.AddPendingDeal();
-        rental.ContractDocument.Status = DocumentStatus.Pending;
-
-        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
-            fixture.Service.ReplaceContractAsync(rental.Id, [1]));
-
-        Assert.Equal("contract_already_submitted", exception.Code);
-        Assert.Equal(409, exception.StatusCode);
-        Assert.Equal(0, fixture.Documents.ReplaceCalls);
-    }
-
-    [Fact]
-    public async Task RefreshAsync_OnFailedPayment_ReleasesBike()
-    {
-        var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
-        fixture.TBank.State = new TBankPaymentState("payment-1", "REJECTED", false, true);
-
-        await fixture.Service.RefreshAsync(rental.Id);
-
-        Assert.Equal(PaymentStatus.Failed, payment.Status);
         Assert.Equal(RentalStatus.Cancelled, rental.Status);
         Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
-        Assert.Equal(0, fixture.Documents.SubmitCalls);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Empty(fixture.Rentals.Payments);
+        Assert.Equal("cancelled", result!.Status);
+        Assert.Equal("missing", result.PaymentStatus);
     }
 
     [Fact]
-    public async Task CancelAsync_ReleasesBikeAndFailsPayment()
+    public async Task CancelAsync_FailsPendingPaymentWhenProviderReportsFailure()
     {
         var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
+        await fixture.CreateDealAsync(days: 7);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+        fixture.TBank.State = new TBankPaymentState("payment-1", "REJECTED", false, true);
 
         var result = await fixture.Service.CancelAsync(rental.Id);
 
@@ -412,14 +505,25 @@ public sealed class RentalDealServiceTests
         Assert.Equal(RentalStatus.Cancelled, rental.Status);
         Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
         Assert.Equal(PaymentStatus.Failed, payment.Status);
+        Assert.Equal("failed", result!.PaymentStatus);
     }
 
     [Fact]
-    public async Task CancelAsync_RejectsAlreadyPaidDeal()
+    public async Task CancelAsync_RejectsDealWhenPendingPaymentJustConfirmed()
     {
         var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
-        fixture.TBank.State = new TBankPaymentState("payment-1", "CONFIRMED", true, false);
+        await fixture.CreateDealAsync(days: 14);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false,
+            RebillId: "rebill-1",
+            CardMask: "2200 **** **** 1234");
 
         var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
             fixture.Service.CancelAsync(rental.Id));
@@ -430,21 +534,352 @@ public sealed class RentalDealServiceTests
         Assert.NotNull(payment.PaidAt);
         Assert.Equal(RentalStatus.Active, rental.Status);
         Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+        Assert.Single(fixture.Rentals.PaymentMethods);
     }
 
     [Fact]
-    public async Task CancelAsync_ProceedsWhenProviderReportsFailure()
+    public async Task CancelAsync_RejectsPaidDealEvenWhenLatestRenewalFailed()
     {
         var fixture = new Fixture();
-        var (rental, payment) = fixture.AddPendingDeal();
-        fixture.TBank.State = new TBankPaymentState("payment-1", "REJECTED", false, true);
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.Rentals.Payments.Add(new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = fixture.User.Id,
+            RentalId = rental.Id,
+            Kind = PaymentKind.Daily,
+            PeriodStart = new DateOnly(2026, 12, 7),
+            PeriodEnd = new DateOnly(2026, 12, 13),
+            AmountKop = 350_000,
+            Status = PaymentStatus.Failed,
+            CreatedAt = Now.AddMinutes(1)
+        });
 
-        var result = await fixture.Service.CancelAsync(rental.Id);
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CancelAsync(rental.Id));
+
+        Assert.Equal("payment_already_succeeded", exception.Code);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_ChargesSameAmountAndExtendsByOriginalTerm()
+    {
+        var fixture = new Fixture();
+        var (rental, initialPayment, method) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            batteryDailyPriceKop: 10_000);
+        var initialAmount = initialPayment.AmountKop;
+        Assert.Equal(420_000, initialAmount);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+
+        var initRequest = Assert.Single(fixture.TBank.InitRequests);
+        Assert.Equal(initialAmount, initRequest.AmountKop);
+        Assert.Equal("R", initRequest.OperationInitiatorType);
+        Assert.False(initRequest.Recurrent);
+        Assert.Null(initRequest.CustomerKey);
+
+        var chargeRequest = Assert.Single(fixture.TBank.ChargeRequests);
+        Assert.Equal("payment-1", chargeRequest.PaymentId);
+        Assert.Equal(method.Token, chargeRequest.RebillId);
+
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Succeeded, renewal.Status);
+        Assert.Equal(PaymentKind.Daily, renewal.Kind);
+        Assert.Equal(new DateOnly(2026, 12, 7), renewal.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 13), renewal.PeriodEnd);
+        Assert.Equal(initialAmount, renewal.AmountKop);
+        Assert.Equal(method.Id, renewal.MethodId);
+        Assert.Equal("payment-1", renewal.ProviderTxId);
+        Assert.Equal(Now, renewal.PaidAt);
+
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+
+        var secondRun = await fixture.Service.ProcessDueRenewalsAsync();
+        Assert.Equal(0, secondRun.Checked);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+
+        var view = Assert.Single(await fixture.Service.GetAllAsync());
+        Assert.Equal(new DateOnly(2026, 12, 7), view.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 13), view.PeriodEnd);
+        Assert.Equal(new DateOnly(2026, 11, 30), view.RentalPeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 13), view.RentalPeriodEnd);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_DoesNotChargeWithoutSavedCard()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            withPaymentMethod: false);
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Empty(fixture.TBank.InitRequests);
+        Assert.Empty(fixture.TBank.ChargeRequests);
+        Assert.Single(fixture.Rentals.Payments);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_FailedChargeDoesNotExtendRental()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.TBank.ChargeResult = new TBankPaymentState(
+            "payment-1",
+            "REJECTED",
+            Confirmed: false,
+            Failed: true);
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Failed, renewal.Status);
+        Assert.Null(renewal.PaidAt);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+
+        var secondRun = await fixture.Service.ProcessDueRenewalsAsync();
+        Assert.Equal(1, secondRun.Checked);
+        Assert.Equal(1, secondRun.Failed);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+    }
+
+    [Fact]
+    public async Task FinishAsync_CreatesAndSubmitsReturnActAndStopsRecurring()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+
+        var result = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 5),
+                new TimeOnly(14, 30),
+                "  Без повреждений  ",
+                " Нет "),
+            "127.0.0.1",
+            "unit-test");
 
         Assert.NotNull(result);
-        Assert.Equal(RentalStatus.Cancelled, rental.Status);
+        Assert.Equal(RentalStatus.Finished, rental.Status);
+        Assert.Equal(Now, rental.EndedAt);
+        Assert.Null(rental.NextPaymentDue);
         Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
-        Assert.Equal(PaymentStatus.Failed, payment.Status);
+        Assert.Equal("finished", result!.Status);
+        Assert.Equal("pending", result.ReturnDocumentStatus);
+        Assert.False(result.ReturnDocumentSigned);
+        Assert.Equal(new DateOnly(2026, 12, 5), result.ActualReturnDate);
+        Assert.Equal(new TimeOnly(14, 30), result.ActualReturnTime);
+        Assert.Equal("Без повреждений", result.ReturnCondition);
+        Assert.Equal("Нет", result.DamageDescription);
+        Assert.NotNull(result.ReturnDocumentId);
+
+        var returnAct = Assert.Single(rental.Acts, act => act.ActType == ActType.Return);
+        Assert.Contains(returnAct, fixture.Rentals.AddedActs);
+        Assert.Equal(result.ReturnDocumentId, returnAct.DocumentId);
+        Assert.Equal(new DateOnly(2026, 12, 5), returnAct.ActualReturnDate);
+        Assert.Equal(new TimeOnly(14, 30), returnAct.ActualReturnTime);
+        Assert.Equal("Без повреждений", returnAct.ReturnCondition);
+        Assert.Equal("Нет", returnAct.DamageDescription);
+
+        Assert.Equal(3, fixture.Documents.Documents.Count);
+        var returnDocument = fixture.Documents.Documents[2];
+        Assert.Equal(DocumentKind.ReturnAct, returnDocument.Kind);
+        Assert.Equal(DocumentStatus.Pending, returnDocument.Status);
+        Assert.Equal(returnAct.DocumentId, returnDocument.Id);
+
+        Assert.Equal("return", fixture.ContractGenerator.Calls[^1]);
+        var data = fixture.ContractGenerator.LastData!;
+        Assert.NotNull(data.Return);
+        Assert.Equal(new DateOnly(2026, 12, 5), data.Return!.ActualReturnDate);
+        Assert.Equal(new TimeOnly(14, 30), data.Return.ActualReturnTime);
+        Assert.Equal("Без повреждений", data.Return.ReturnCondition);
+        Assert.Equal("Нет", data.Return.DamageDescription);
+        Assert.EndsWith("/АС", data.ReturnActNumber);
+        Assert.EndsWith("/АП", data.HandoverActNumber);
+
+        var renewals = await fixture.Service.ProcessDueRenewalsAsync();
+        Assert.Equal(0, renewals.Checked);
+        Assert.Equal(0, fixture.TBank.ChargeCalls);
+    }
+
+    [Fact]
+    public async Task FinishAsync_ValidatesReturnData()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+
+        var future = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 12, 8),
+                    new TimeOnly(10, 0),
+                    "Ок",
+                    ""),
+                null,
+                null));
+        Assert.Equal("invalid_return_date", future.Code);
+
+        var beforeStart = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 11, 29),
+                    new TimeOnly(10, 0),
+                    "Ок",
+                    ""),
+                null,
+                null));
+        Assert.Equal("invalid_return_date", beforeStart.Code);
+
+        var noCondition = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 12, 5),
+                    new TimeOnly(10, 0),
+                    "   ",
+                    ""),
+                null,
+                null));
+        Assert.Equal("return_condition_required", noCondition.Code);
+
+        var longCondition = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 12, 5),
+                    new TimeOnly(10, 0),
+                    new string('а', 2001),
+                    ""),
+                null,
+                null));
+        Assert.Equal("return_condition_too_long", longCondition.Code);
+
+        var longDamage = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 12, 5),
+                    new TimeOnly(10, 0),
+                    "Ок",
+                    new string('а', 2001)),
+                null,
+                null));
+        Assert.Equal("damage_description_too_long", longDamage.Code);
+
+        rental.Status = RentalStatus.Cancelled;
+        var notActive = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 12, 5),
+                    new TimeOnly(10, 0),
+                    "Ок",
+                    ""),
+                null,
+                null));
+        Assert.Equal("rental_not_active", notActive.Code);
+
+        Assert.Equal(2, fixture.Documents.Documents.Count);
+        Assert.DoesNotContain("return", fixture.ContractGenerator.Calls);
+        Assert.Null(await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                Guid.NewGuid(),
+                new DateOnly(2026, 12, 5),
+                new TimeOnly(10, 0),
+                "Ок",
+                ""),
+            null,
+            null));
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SyncsReturnActSignatureAfterFinish()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        var finished = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 5),
+                new TimeOnly(14, 30),
+                "Без повреждений",
+                ""),
+            null,
+            null);
+        Assert.NotNull(finished);
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal("signed", result!.ReturnDocumentStatus);
+        Assert.True(result.ReturnDocumentSigned);
+        Assert.Equal(1, fixture.Documents.RefreshCalls);
+        Assert.Equal(RentalStatus.Finished, rental.Status);
+        Assert.Equal(0, fixture.TBank.ChargeCalls);
+    }
+
+    [Fact]
+    public async Task RefreshPendingAsync_RefreshesPendingSigningDeals()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 2);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+
+        var firstRun = await fixture.Service.RefreshPendingAsync();
+
+        Assert.Equal(1, firstRun.Checked);
+        Assert.Equal(0, firstRun.Failed);
+        Assert.Equal(2, fixture.Documents.RefreshCalls);
+        Assert.Empty(fixture.Rentals.Payments);
+
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+        var secondRun = await fixture.Service.RefreshPendingAsync();
+
+        Assert.Equal(1, secondRun.Checked);
+        Assert.Equal(0, secondRun.Failed);
+        Assert.Single(fixture.Rentals.Payments);
+        Assert.Equal(1, fixture.TBank.InitCalls);
+        Assert.Equal(RentalStatus.Active, rental.Status);
     }
 
     [Fact]
@@ -474,8 +909,9 @@ public sealed class RentalDealServiceTests
 
     private sealed class Fixture
     {
-        public Fixture()
+        public Fixture(DateTimeOffset? now = null)
         {
+            var currentTime = now ?? Now;
             User = new User
             {
                 Id = Guid.NewGuid(),
@@ -513,7 +949,7 @@ public sealed class RentalDealServiceTests
                 {
                     SettlementRequisites = "Р/с 40817810000000000000, Т-Банк"
                 },
-                new FixedTimeProvider(Now));
+                new FixedTimeProvider(currentTime));
         }
 
         public User User { get; }
@@ -525,6 +961,31 @@ public sealed class RentalDealServiceTests
         public FakeContractGenerator ContractGenerator { get; } = new();
         public FakeTBankClient TBank { get; } = new();
         public RentalDealService Service { get; }
+
+        public async Task<RentalDealView> CreateDealAsync(
+            DateOnly? startDate = null,
+            int days = 7)
+        {
+            var result = await Service.CreateAsync(
+                new CreateRentalDealCommand(
+                    User.Id,
+                    Bike.Id,
+                    startDate ?? new DateOnly(2026, 12, 10),
+                    days),
+                null,
+                null);
+            Assert.NotNull(result);
+            return result!;
+        }
+
+        public void MarkPrimaryDocumentsSigned(Rental rental)
+        {
+            rental.ContractDocument.Status = DocumentStatus.Signed;
+            rental.ContractDocument.SignedAt = Now;
+            var handover = Assert.Single(rental.Acts, act => act.ActType == ActType.Handover);
+            handover.Document!.Status = DocumentStatus.Signed;
+            handover.Document.SignedAt = Now;
+        }
 
         public Battery AddBattery(
             string brand,
@@ -551,44 +1012,134 @@ public sealed class RentalDealServiceTests
             return battery;
         }
 
-        public (Rental Rental, Payment Payment) AddPendingDeal()
+        public (Rental Rental, Payment InitialPayment, PaymentMethod Method) AddActiveRental(
+            DateOnly startDate,
+            int termDays,
+            int batteryDailyPriceKop = 0,
+            bool withPaymentMethod = true)
         {
-            var document = Documents.AddDraft(User, "contract.pdf");
+            var contractDocument = new SignableDocument
+            {
+                Id = Guid.NewGuid(),
+                UserId = User.Id,
+                User = User,
+                Kind = DocumentKind.RentalContract,
+                FileKey = "contract.pdf",
+                ContentHash = new string('a', 64),
+                Provider = "podpislon",
+                Status = DocumentStatus.Signed,
+                ExternalDocId = "external-contract",
+                SignedAt = Now,
+                CreatedAt = Now
+            };
+            var handoverDocument = new SignableDocument
+            {
+                Id = Guid.NewGuid(),
+                UserId = User.Id,
+                User = User,
+                Kind = DocumentKind.HandoverAct,
+                FileKey = "handover.pdf",
+                ContentHash = new string('a', 64),
+                Provider = "podpislon",
+                Status = DocumentStatus.Signed,
+                ExternalDocId = "external-handover",
+                SignedAt = Now,
+                CreatedAt = Now
+            };
+            Documents.Documents.Add(contractDocument);
+            Documents.Documents.Add(handoverDocument);
+
             var rental = new Rental
             {
                 Id = Guid.NewGuid(),
                 UserId = User.Id,
                 BikeId = Bike.Id,
-                ContractDocumentId = document.Id,
-                ContractDocument = document,
+                ContractDocumentId = contractDocument.Id,
+                ContractDocument = contractDocument,
                 DailyPriceKop = Bike.DailyPriceKop,
                 DepositKop = Bike.DepositKop,
+                StartDate = startDate,
+                TermDays = termDays,
                 StartedAt = Now,
+                NextPaymentDue = startDate.AddDays(termDays),
                 Status = RentalStatus.Active,
                 User = User,
                 Bike = Bike
             };
+            rental.Acts.Add(new RentalAct
+            {
+                Id = Guid.NewGuid(),
+                RentalId = rental.Id,
+                ActType = ActType.Handover,
+                DocumentId = handoverDocument.Id,
+                Document = handoverDocument,
+                CreatedAt = Now
+            });
 
-            var payment = new Payment
+            if (batteryDailyPriceKop > 0)
+            {
+                rental.Batteries.Add(new RentalBattery
+                {
+                    RentalId = rental.Id,
+                    BatteryId = Guid.NewGuid(),
+                    Brand = "Elvira",
+                    Name = "48V 12Ah",
+                    CompatibleModels = "Elberg A-900",
+                    DailyPriceKop = batteryDailyPriceKop,
+                    ValueKop = 1_500_000,
+                    LossPenaltyKop = 2_000_000
+                });
+            }
+
+            PaymentMethod method;
+            if (withPaymentMethod)
+            {
+                method = new PaymentMethod
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = User.Id,
+                    Provider = "tbank",
+                    Token = "rebill-1",
+                    CardMask = "2200 **** **** 1234",
+                    CardBrand = "Visa",
+                    IsDefault = true,
+                    CreatedAt = Now
+                };
+                Rentals.PaymentMethods.Add(method);
+            }
+            else
+            {
+                method = new PaymentMethod
+                {
+                    Id = Guid.Empty,
+                    UserId = User.Id,
+                    Provider = "tbank",
+                    Token = string.Empty
+                };
+            }
+
+            var amountKop = (Bike.DailyPriceKop + batteryDailyPriceKop) * termDays;
+            var initialPayment = new Payment
             {
                 Id = Guid.NewGuid(),
                 UserId = User.Id,
                 RentalId = rental.Id,
+                MethodId = withPaymentMethod ? method.Id : null,
+                Method = withPaymentMethod ? method : null,
                 Kind = PaymentKind.Daily,
-                PeriodStart = new DateOnly(2026, 12, 7),
-                PeriodEnd = new DateOnly(2026, 12, 13),
-                AmountKop = 350_000,
-                Status = PaymentStatus.Pending,
-                ProviderTxId = "payment-1",
-                PaymentUrl = "https://pay.tbank.test/1",
+                PeriodStart = startDate,
+                PeriodEnd = startDate.AddDays(termDays - 1),
+                AmountKop = amountKop,
+                Status = PaymentStatus.Succeeded,
+                ProviderTxId = "payment-initial",
+                PaidAt = Now,
                 CreatedAt = Now
             };
 
             Bike.Status = BikeStatus.Rented;
             Rentals.Rentals.Add(rental);
-            Rentals.Payments.Add(payment);
-
-            return (rental, payment);
+            Rentals.Payments.Add(initialPayment);
+            return (rental, initialPayment, method);
         }
     }
 
@@ -649,6 +1200,7 @@ public sealed class RentalDealServiceTests
         public List<Bike> Bikes { get; } = [];
         public List<Rental> Rentals { get; } = [];
         public List<Payment> Payments { get; } = [];
+        public List<PaymentMethod> PaymentMethods { get; } = [];
 
         public Task<User?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default)
             => Task.FromResult(Users.FirstOrDefault(user => user.Id == userId));
@@ -670,6 +1222,16 @@ public sealed class RentalDealServiceTests
             return Task.CompletedTask;
         }
 
+        public List<RentalAct> AddedActs { get; } = [];
+
+        public Task AddRentalActAsync(
+            RentalAct act,
+            CancellationToken cancellationToken = default)
+        {
+            AddedActs.Add(act);
+            return Task.CompletedTask;
+        }
+
         public Task AddPaymentAsync(
             Payment payment,
             CancellationToken cancellationToken = default)
@@ -677,6 +1239,24 @@ public sealed class RentalDealServiceTests
             Payments.Add(payment);
             return Task.CompletedTask;
         }
+
+        public Task AddPaymentMethodAsync(
+            PaymentMethod paymentMethod,
+            CancellationToken cancellationToken = default)
+        {
+            PaymentMethods.Add(paymentMethod);
+            return Task.CompletedTask;
+        }
+
+        public Task<PaymentMethod?> GetPaymentMethodByTokenAsync(
+            Guid userId,
+            string provider,
+            string token,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(PaymentMethods.FirstOrDefault(method =>
+                method.UserId == userId &&
+                method.Provider == provider &&
+                method.Token == token));
 
         public Task<Rental?> GetRentalAsync(
             Guid id,
@@ -687,6 +1267,7 @@ public sealed class RentalDealServiceTests
             {
                 rental.User = Users.FirstOrDefault(user => user.Id == rental.UserId) ?? rental.User;
                 rental.Bike = Bikes.FirstOrDefault(bike => bike.Id == rental.BikeId) ?? rental.Bike;
+                AttachPaymentMethods();
             }
 
             return Task.FromResult(rental);
@@ -694,26 +1275,58 @@ public sealed class RentalDealServiceTests
 
         public Task<IReadOnlyList<Rental>> GetRentalsAsync(
             CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<Rental>>(Rentals);
+        {
+            AttachPaymentMethods();
+            return Task.FromResult<IReadOnlyList<Rental>>(Rentals);
+        }
 
         public Task<IReadOnlyList<Rental>> GetRentalsForUserAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<Rental>>(
+        {
+            AttachPaymentMethods();
+            return Task.FromResult<IReadOnlyList<Rental>>(
                 Rentals.Where(rental => rental.UserId == userId).ToList());
+        }
 
         public Task<Payment?> GetPaymentAsync(
             Guid paymentId,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(Payments.FirstOrDefault(payment => payment.Id == paymentId));
+        {
+            var payment = Payments.FirstOrDefault(item => item.Id == paymentId);
+            AttachMethod(payment);
+            return Task.FromResult(payment);
+        }
 
         public Task<Payment?> GetLatestPaymentAsync(
             Guid rentalId,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(Payments
-                .Where(payment => payment.RentalId == rentalId)
-                .OrderByDescending(payment => payment.CreatedAt)
-                .FirstOrDefault());
+        {
+            var payment = OrderedPayments(rentalId).FirstOrDefault();
+            AttachMethod(payment);
+            return Task.FromResult(payment);
+        }
+
+        public Task<Payment?> GetPaymentForPeriodAsync(
+            Guid rentalId,
+            DateOnly periodStart,
+            CancellationToken cancellationToken = default)
+        {
+            var payment = OrderedPayments(rentalId)
+                .FirstOrDefault(item => item.PeriodStart == periodStart);
+            AttachMethod(payment);
+            return Task.FromResult(payment);
+        }
+
+        public Task<Payment?> GetLatestSucceededPaymentAsync(
+            Guid rentalId,
+            CancellationToken cancellationToken = default)
+        {
+            var payment = OrderedPayments(rentalId)
+                .FirstOrDefault(item => item.Status == PaymentStatus.Succeeded);
+            AttachMethod(payment);
+            return Task.FromResult(payment);
+        }
 
         public Task<IReadOnlyList<Guid>> GetRentalsWithPendingPaymentsAsync(
             int limit,
@@ -727,36 +1340,84 @@ public sealed class RentalDealServiceTests
                 .Take(limit)
                 .ToList());
 
+        public Task<IReadOnlyList<Guid>> GetRentalIdsWithPendingSigningAsync(
+            int limit,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>(Rentals
+                .Where(rental =>
+                    rental.ContractDocument.Status == DocumentStatus.Pending ||
+                    rental.Acts.Any(act =>
+                        act.Document != null &&
+                        act.Document.Status == DocumentStatus.Pending) ||
+                    (rental.Status == RentalStatus.Active &&
+                     rental.NextPaymentDue == null &&
+                     rental.ContractDocument.Status == DocumentStatus.Signed &&
+                     rental.Acts.Any(act =>
+                         act.ActType == ActType.Handover &&
+                         act.Document != null &&
+                         act.Document.Status == DocumentStatus.Signed)))
+                .OrderBy(rental => rental.StartedAt)
+                .Select(rental => rental.Id)
+                .Take(limit)
+                .ToList());
+
+        public Task<IReadOnlyList<Guid>> GetDueRenewalRentalIdsAsync(
+            DateOnly today,
+            int limit,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>(Rentals
+                .Where(rental =>
+                    rental.Status == RentalStatus.Active &&
+                    rental.NextPaymentDue != null &&
+                    rental.NextPaymentDue <= today &&
+                    rental.ContractDocument.Status == DocumentStatus.Signed &&
+                    rental.Acts.Any(act =>
+                        act.ActType == ActType.Handover &&
+                        act.Document != null &&
+                        act.Document.Status == DocumentStatus.Signed))
+                .OrderBy(rental => rental.NextPaymentDue)
+                .Select(rental => rental.Id)
+                .Take(limit)
+                .ToList());
+
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
             => Task.CompletedTask;
+
+        private IReadOnlyList<Payment> OrderedPayments(Guid rentalId)
+            => Payments
+                .Select((payment, index) => (payment, index))
+                .Where(item => item.payment.RentalId == rentalId)
+                .OrderByDescending(item => item.payment.CreatedAt)
+                .ThenByDescending(item => item.index)
+                .Select(item => item.payment)
+                .ToList();
+
+        private void AttachPaymentMethods()
+        {
+            foreach (var payment in Payments)
+            {
+                AttachMethod(payment);
+            }
+        }
+
+        private void AttachMethod(Payment? payment)
+        {
+            if (payment?.MethodId is { } methodId)
+            {
+                payment.Method = PaymentMethods.FirstOrDefault(method => method.Id == methodId)
+                    ?? payment.Method;
+            }
+        }
     }
 
     private sealed class FakeDocumentSigningService : IDocumentSigningService
     {
-        public List<SignableDocument> Drafts { get; } = [];
+        public List<SignableDocument> Documents { get; } = [];
+        public List<string> CreatedFileNames { get; } = [];
         public byte[]? LastContent { get; private set; }
-        public byte[]? LastReplacedContent { get; private set; }
-        public int ReplaceCalls { get; private set; }
         public int SubmitCalls { get; private set; }
-
-        public SignableDocument AddDraft(User user, string fileName)
-        {
-            var document = new SignableDocument
-            {
-                Id = Guid.NewGuid(),
-                UserId = user.Id,
-                User = user,
-                Kind = DocumentKind.RentalContract,
-                FileKey = fileName,
-                ContentHash = new string('a', 64),
-                Provider = "podpislon",
-                Status = DocumentStatus.Draft,
-                CreatedAt = Now
-            };
-
-            Drafts.Add(document);
-            return document;
-        }
+        public int RefreshCalls { get; private set; }
+        public DocumentStatus? StatusAfterRefresh { get; set; }
 
         public Task<IReadOnlyList<UserOption>> SearchUsersAsync(
             string? search,
@@ -773,6 +1434,7 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
         {
             LastContent = command.Content;
+            CreatedFileNames.Add(command.FileName);
             var document = new SignableDocument
             {
                 Id = Guid.NewGuid(),
@@ -785,7 +1447,7 @@ public sealed class RentalDealServiceTests
                 CreatedAt = Now
             };
 
-            Drafts.Add(document);
+            Documents.Add(document);
             return Task.FromResult<SignableDocumentView?>(
                 new SignableDocumentView(document, null, false));
         }
@@ -794,14 +1456,7 @@ public sealed class RentalDealServiceTests
             Guid documentId,
             byte[] content,
             CancellationToken cancellationToken = default)
-        {
-            ReplaceCalls++;
-            LastReplacedContent = content;
-            var document = Drafts.First(item => item.Id == documentId);
-            document.ContentHash = new string('b', 64);
-            return Task.FromResult<SignableDocumentView?>(
-                new SignableDocumentView(document, document.User, false));
-        }
+            => Task.FromResult<SignableDocumentView?>(null);
 
         public Task<SignableDocumentView?> SubmitAsync(
             Guid documentId,
@@ -810,19 +1465,25 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
         {
             SubmitCalls++;
-            var document = Drafts.First(item => item.Id == documentId);
+            var document = Documents.First(item => item.Id == documentId);
             document.Status = DocumentStatus.Pending;
-            document.ExternalDocId = "external-1";
+            document.ExternalDocId = $"external-{SubmitCalls}";
             return Task.FromResult<SignableDocumentView?>(
-                new SignableDocumentView(document, null, false));
+                new SignableDocumentView(document, document.User, false));
         }
 
         public Task<bool> DeleteDraftAsync(
             Guid documentId,
             CancellationToken cancellationToken = default)
         {
-            var document = Drafts.FirstOrDefault(item => item.Id == documentId);
-            return Task.FromResult(document is not null && Drafts.Remove(document));
+            var document = Documents.FirstOrDefault(item => item.Id == documentId);
+            if (document is null || document.Status != DocumentStatus.Draft)
+            {
+                return Task.FromResult(false);
+            }
+
+            Documents.Remove(document);
+            return Task.FromResult(true);
         }
 
         public Task<IReadOnlyList<SignableDocumentView>> GetVisibleAsync(
@@ -836,7 +1497,30 @@ public sealed class RentalDealServiceTests
         public Task<SignableDocumentView?> RefreshAsync(
             Guid id,
             CancellationToken cancellationToken = default)
-            => Task.FromResult<SignableDocumentView?>(null);
+        {
+            RefreshCalls++;
+            var document = Documents.FirstOrDefault(item => item.Id == id);
+            if (document is null)
+            {
+                return Task.FromResult<SignableDocumentView?>(null);
+            }
+
+            if (StatusAfterRefresh is { } nextStatus &&
+                document.Status == DocumentStatus.Pending)
+            {
+                document.Status = nextStatus;
+                if (nextStatus == DocumentStatus.Signed)
+                {
+                    document.SignedAt = Now;
+                }
+            }
+
+            return Task.FromResult<SignableDocumentView?>(
+                new SignableDocumentView(
+                    document,
+                    document.User,
+                    document.Status == DocumentStatus.Signed));
+        }
 
         public Task<DocumentFileContent?> OpenFileAsync(
             Guid id,
@@ -847,12 +1531,27 @@ public sealed class RentalDealServiceTests
 
     private sealed class FakeContractGenerator : IContractDocumentGenerator
     {
-        public ContractDocumentData? LastData { get; private set; }
+        public List<string> Calls { get; } = [];
+        public RentalDocumentData? LastData { get; private set; }
 
-        public Task<byte[]> RenderAsync(
-            ContractDocumentData data,
+        public Task<byte[]> RenderFrameworkContractAsync(
+            RentalDocumentData data,
             CancellationToken cancellationToken = default)
+            => Render("framework", data);
+
+        public Task<byte[]> RenderHandoverActAsync(
+            RentalDocumentData data,
+            CancellationToken cancellationToken = default)
+            => Render("handover", data);
+
+        public Task<byte[]> RenderReturnActAsync(
+            RentalDocumentData data,
+            CancellationToken cancellationToken = default)
+            => Render("return", data);
+
+        private Task<byte[]> Render(string kind, RentalDocumentData data)
         {
+            Calls.Add(kind);
             LastData = data;
             return Task.FromResult<byte[]>([1, 2, 3]);
         }
@@ -886,19 +1585,22 @@ public sealed class RentalDealServiceTests
 
     private sealed class FakeTBankClient : ITBankClient
     {
-        public int InitCalls { get; private set; }
-        public int LastAmountKop { get; private set; }
+        public List<TBankInitRequest> InitRequests { get; } = [];
+        public List<TBankChargeRequest> ChargeRequests { get; } = [];
+        public int InitCalls => InitRequests.Count;
+        public int ChargeCalls => ChargeRequests.Count;
         public TBankPaymentState? State { get; set; }
+        public TBankPaymentState? ChargeResult { get; set; }
 
         public Task<TBankPaymentSession> InitAsync(
             TBankInitRequest request,
             CancellationToken cancellationToken = default)
         {
-            InitCalls++;
-            LastAmountKop = request.AmountKop;
+            InitRequests.Add(request);
+            var number = InitRequests.Count;
             return Task.FromResult(new TBankPaymentSession(
-                $"payment-{InitCalls}",
-                "https://pay.tbank.test/1",
+                $"payment-{number}",
+                $"https://pay.tbank.test/{number}",
                 "NEW"));
         }
 
@@ -906,5 +1608,18 @@ public sealed class RentalDealServiceTests
             string paymentId,
             CancellationToken cancellationToken = default)
             => Task.FromResult(State);
+
+        public Task<TBankPaymentState> ChargeAsync(
+            TBankChargeRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            ChargeRequests.Add(request);
+            return Task.FromResult(ChargeResult ?? new TBankPaymentState(
+                request.PaymentId,
+                "CONFIRMED",
+                Confirmed: true,
+                Failed: false,
+                RebillId: request.RebillId));
+        }
     }
 }

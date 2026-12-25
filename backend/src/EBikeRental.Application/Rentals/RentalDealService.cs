@@ -43,13 +43,8 @@ public interface IRentalDealService
         Guid paymentId,
         CancellationToken cancellationToken = default);
 
-    Task<RentalDealView?> ReplaceContractAsync(
-        Guid id,
-        byte[] content,
-        CancellationToken cancellationToken = default);
-
-    Task<RentalDealView?> SubmitContractAsync(
-        Guid id,
+    Task<RentalDealView?> FinishAsync(
+        FinishRentalDealCommand command,
         string? ipAddress,
         string? userAgent,
         CancellationToken cancellationToken = default);
@@ -59,6 +54,9 @@ public interface IRentalDealService
         CancellationToken cancellationToken = default);
 
     Task<RentalRefreshResult> RefreshPendingAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<RentalRefreshResult> ProcessDueRenewalsAsync(
         CancellationToken cancellationToken = default);
 }
 
@@ -75,6 +73,8 @@ public sealed class RentalDealService(
 {
     private const int MaxDays = 365;
     private const int PendingBatchSize = 50;
+    private const string CardProvider = "tbank";
+    private const int MaxReturnTextLength = 2000;
 
     public async Task<RentalDealView?> CreateAsync(
         CreateRentalDealCommand command,
@@ -112,12 +112,11 @@ public sealed class RentalDealService(
                 409);
         }
 
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = GetBusinessToday();
         var periodStart = command.StartDate is null || command.StartDate < today
             ? today
             : command.StartDate.Value;
         var days = command.Days;
-        var periodEnd = periodStart.AddDays(days - 1);
 
         var batteryIds = (command.BatteryIds ?? [])
             .Where(id => id != Guid.Empty)
@@ -148,92 +147,24 @@ public sealed class RentalDealService(
             .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var batteriesDailyPriceKop = batteries.Sum(battery => battery.DailyPriceKop);
-        var dailyTotalKop = checked(bike.DailyPriceKop + batteriesDailyPriceKop);
-        var amountKop = checked(dailyTotalKop * days);
-
         var now = clock.GetUtcNow();
         var rentalId = Guid.NewGuid();
         var contractNumber = BuildContractNumber(rentalId, now);
-
-        var contractContent = await contractGenerator.RenderAsync(new ContractDocumentData(
-            contractNumber,
-            contractNumber,
-            periodStart,
-            BuildFullName(user),
-            user.Phone,
-            user.Email,
-            user.BirthDate,
-            passport?.Series,
-            passport?.Number,
-            passport?.IssuedBy,
-            passport?.IssueDate,
-            passport?.RegistrationAddress,
-            passport?.ActualAddress ?? passport?.RegistrationAddress,
-            periodStart,
-            periodEnd,
-            days,
-            bike.Name,
-            bike.InventoryNo,
-            bike.SerialNo,
-            bike.DailyPriceKop,
-            amountKop,
-            bike.DepositKop,
-            bike.ValueKop,
-            bike.LossPenaltyKop,
-            bike.Charger,
-            bike.ChargerValueKop,
-            batteries
-                .Select(battery => new ContractBatteryData(
-                    battery.Brand,
-                    battery.Name,
-                    battery.CompatibleModels,
-                    battery.DailyPriceKop,
-                    battery.ValueKop,
-                    battery.LossPenaltyKop))
-                .ToList(),
-            new ContractRequisites(
-                options.LessorName,
-                options.LessorInn,
-                options.LessorOgrn,
-                options.LessorAddress,
-                options.LessorPhone,
-                options.LessorEmail,
-                options.SettlementRequisites,
-                options.PickupAddress,
-                options.WorkingHours,
-                options.Site,
-                options.PrivacyPolicyUrl,
-                options.StorageTerm,
-                options.SignatureKind,
-                options.RefundPeriod,
-                options.MaterialLiabilityYearKop)),
-            cancellationToken);
-
-        var document = await documents.CreateDraftAsync(
-            new CreateDraftSignableDocumentCommand(
-                user.Id,
-                DocumentKind.RentalContract,
-                $"rental-contract-{contractNumber}.pdf",
-                contractContent),
-            cancellationToken);
-
-        if (document is null)
-        {
-            return null;
-        }
 
         var rental = new Rental
         {
             Id = rentalId,
             UserId = user.Id,
             BikeId = bike.Id,
-            ContractDocumentId = document.Document.Id,
             DailyPriceKop = bike.DailyPriceKop,
             DepositKop = bike.DepositKop,
+            StartDate = periodStart,
+            TermDays = days,
             StartedAt = now,
-            NextPaymentDue = periodEnd.AddDays(1),
-            Status = RentalStatus.Active
+            NextPaymentDue = null,
+            Status = RentalStatus.Active,
+            User = user,
+            Bike = bike
         };
 
         foreach (var battery in batteries)
@@ -251,53 +182,91 @@ public sealed class RentalDealService(
             });
         }
 
-        var payment = new Payment
+        var documentData = BuildDocumentData(
+            rental,
+            user,
+            bike,
+            passport,
+            contractNumber);
+
+        var frameworkContent = await contractGenerator.RenderFrameworkContractAsync(
+            documentData,
+            cancellationToken);
+        var handoverContent = await contractGenerator.RenderHandoverActAsync(
+            documentData,
+            cancellationToken);
+
+        var contractDraft = await documents.CreateDraftAsync(
+            new CreateDraftSignableDocumentCommand(
+                user.Id,
+                DocumentKind.RentalContract,
+                $"framework-contract-{contractNumber}.pdf",
+                frameworkContent),
+            cancellationToken);
+
+        if (contractDraft is null)
         {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            RentalId = rental.Id,
-            Kind = PaymentKind.Daily,
-            PeriodStart = periodStart,
-            PeriodEnd = periodEnd,
-            AmountKop = amountKop,
-            Status = PaymentStatus.Pending,
-            CreatedAt = now
-        };
+            return null;
+        }
+
+        SignableDocumentView? handoverDraft = null;
 
         try
         {
-            var session = await tbank.InitAsync(
-                new TBankInitRequest(
-                    payment.Id,
-                    amountKop,
-                    $"Прокат велосипеда «{bike.Name}» на {days} сут. по договору {contractNumber}."),
+            handoverDraft = await documents.CreateDraftAsync(
+                new CreateDraftSignableDocumentCommand(
+                    user.Id,
+                    DocumentKind.HandoverAct,
+                    $"handover-act-{documentData.HandoverActNumber}.pdf",
+                    handoverContent),
                 cancellationToken);
 
-            payment.ProviderTxId = session.PaymentId;
-            payment.PaymentUrl = session.PaymentUrl;
+            if (handoverDraft is null)
+            {
+                await documents.DeleteDraftAsync(contractDraft.Document.Id, cancellationToken);
+                return null;
+            }
+
+            var submittedContract = await documents.SubmitAsync(
+                contractDraft.Document.Id,
+                ipAddress,
+                userAgent,
+                cancellationToken) ?? contractDraft;
+            var submittedHandover = await documents.SubmitAsync(
+                handoverDraft.Document.Id,
+                ipAddress,
+                userAgent,
+                cancellationToken) ?? handoverDraft;
+
+            rental.ContractDocumentId = submittedContract.Document.Id;
+            rental.ContractDocument = submittedContract.Document;
+            rental.Acts.Add(new RentalAct
+            {
+                Id = Guid.NewGuid(),
+                RentalId = rental.Id,
+                ActType = ActType.Handover,
+                DocumentId = submittedHandover.Document.Id,
+                Document = submittedHandover.Document,
+                CreatedAt = now
+            });
 
             bike.Status = BikeStatus.Rented;
 
             await rentals.AddRentalAsync(rental, cancellationToken);
-            await rentals.AddPaymentAsync(payment, cancellationToken);
             await rentals.SaveChangesAsync(cancellationToken);
+
+            return await ToViewAsync(rental, payment: null, cancellationToken);
         }
         catch
         {
-            bike.Status = BikeStatus.Available;
-
-            if (document.Document.Status == DocumentStatus.Draft)
+            if (handoverDraft is not null)
             {
-                await documents.DeleteDraftAsync(document.Document.Id, cancellationToken);
+                await documents.DeleteDraftAsync(handoverDraft.Document.Id, cancellationToken);
             }
 
+            await documents.DeleteDraftAsync(contractDraft.Document.Id, cancellationToken);
             throw;
         }
-
-        rental.User = user;
-        rental.Bike = bike;
-
-        return ToView(rental, payment, document.Document);
     }
 
     public async Task<IReadOnlyList<RentalDealView>> GetAllAsync(
@@ -309,7 +278,7 @@ public sealed class RentalDealService(
         foreach (var rental in list)
         {
             var payment = await rentals.GetLatestPaymentAsync(rental.Id, cancellationToken);
-            views.Add(ToView(rental, payment, rental.ContractDocument));
+            views.Add(await ToViewAsync(rental, payment, cancellationToken));
         }
 
         return views;
@@ -325,7 +294,7 @@ public sealed class RentalDealService(
         foreach (var rental in list)
         {
             var payment = await rentals.GetLatestPaymentAsync(rental.Id, cancellationToken);
-            views.Add(ToView(rental, payment, rental.ContractDocument));
+            views.Add(await ToViewAsync(rental, payment, cancellationToken));
         }
 
         return views;
@@ -341,30 +310,35 @@ public sealed class RentalDealService(
             return null;
         }
 
+        await SyncSigningDocumentsAsync(rental, cancellationToken);
+        await rentals.SaveChangesAsync(cancellationToken);
+
         var payment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
 
-        if (payment is { Status: PaymentStatus.Pending } &&
-            !string.IsNullOrWhiteSpace(payment.ProviderTxId))
+        if (rental.Status == RentalStatus.Active)
         {
-            var state = await tbank.GetStateAsync(payment.ProviderTxId, cancellationToken);
-
-            if (state is { Confirmed: true })
+            if (payment is null && await ArePrimaryDocumentsSignedAsync(rental, cancellationToken))
             {
-                payment.Status = PaymentStatus.Succeeded;
-                payment.PaidAt = clock.GetUtcNow();
-                await rentals.SaveChangesAsync(cancellationToken);
+                payment = await CreateInitialPaymentAsync(rental, cancellationToken);
             }
-            else if (state is { Failed: true })
+
+            if (payment is { Status: PaymentStatus.Pending } &&
+                !string.IsNullOrWhiteSpace(payment.ProviderTxId))
             {
-                payment.Status = PaymentStatus.Failed;
-                rental.Status = RentalStatus.Cancelled;
-                rental.EndedAt = clock.GetUtcNow();
-                rental.Bike.Status = BikeStatus.Available;
-                await rentals.SaveChangesAsync(cancellationToken);
+                await RefreshPaymentStateAsync(rental, payment, cancellationToken);
+            }
+
+            var today = GetBusinessToday();
+            if (rental.Status == RentalStatus.Active &&
+                rental.NextPaymentDue is { } due &&
+                due <= today)
+            {
+                await TryProcessRenewalAsync(rental, due, cancellationToken);
+                payment = await rentals.GetLatestPaymentAsync(id, cancellationToken) ?? payment;
             }
         }
 
-        return ToView(rental, payment, rental.ContractDocument);
+        return await ToViewAsync(rental, payment, cancellationToken);
     }
 
     public async Task<RentalDealView?> ConfirmPaymentAsync(
@@ -388,12 +362,19 @@ public sealed class RentalDealService(
 
         if (payment.Status == PaymentStatus.Pending)
         {
-            payment.Status = PaymentStatus.Succeeded;
-            payment.PaidAt = clock.GetUtcNow();
-            await rentals.SaveChangesAsync(cancellationToken);
+            // Development-only shortcut: emulate a successful parent payment and a
+            // saved card so the recurring flow can be exercised locally.
+            var sandboxState = new TBankPaymentState(
+                payment.ProviderTxId ?? payment.Id.ToString("N"),
+                "CONFIRMED",
+                Confirmed: true,
+                Failed: false,
+                RebillId: $"sandbox-{payment.Id:N}",
+                CardMask: "0000 **** **** 0000");
+            await MarkPaymentSucceededAsync(rental, payment, sandboxState, cancellationToken);
         }
 
-        return ToView(rental, payment, rental.ContractDocument);
+        return await ToViewAsync(rental, payment, cancellationToken);
     }
 
     public async Task<RentalDealView?> GetByPaymentIdAsync(
@@ -407,7 +388,9 @@ public sealed class RentalDealService(
         }
 
         var rental = await rentals.GetRentalAsync(payment.RentalId, cancellationToken);
-        return rental is null ? null : ToView(rental, payment, rental.ContractDocument);
+        return rental is null
+            ? null
+            : await ToViewAsync(rental, payment, cancellationToken);
     }
 
     public async Task<RentalDealView?> ConfirmPaymentByPaymentIdAsync(
@@ -428,93 +411,154 @@ public sealed class RentalDealService(
 
         if (payment.Status == PaymentStatus.Pending)
         {
-            payment.Status = PaymentStatus.Succeeded;
-            payment.PaidAt = clock.GetUtcNow();
-            await rentals.SaveChangesAsync(cancellationToken);
+            var sandboxState = new TBankPaymentState(
+                payment.ProviderTxId ?? payment.Id.ToString("N"),
+                "CONFIRMED",
+                Confirmed: true,
+                Failed: false,
+                RebillId: $"sandbox-{payment.Id:N}",
+                CardMask: "0000 **** **** 0000");
+            await MarkPaymentSucceededAsync(rental, payment, sandboxState, cancellationToken);
         }
 
-        return ToView(rental, payment, rental.ContractDocument);
+        return await ToViewAsync(rental, payment, cancellationToken);
     }
 
-    public async Task<RentalDealView?> ReplaceContractAsync(
-        Guid id,
-        byte[] content,
-        CancellationToken cancellationToken = default)
-    {
-        var rental = await rentals.GetRentalAsync(id, cancellationToken);
-        if (rental is null)
-        {
-            return null;
-        }
-
-        if (rental.ContractDocument.Status != DocumentStatus.Draft)
-        {
-            throw new RentalDealException(
-                "contract_already_submitted",
-                "Договор уже отправлен на подписание и не может быть изменён.",
-                409);
-        }
-
-        var document = await documents.ReplaceDraftAsync(
-            rental.ContractDocumentId,
-            content,
-            cancellationToken);
-
-        if (document is null)
-        {
-            return null;
-        }
-
-        var payment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
-
-        return ToView(rental, payment, document.Document);
-    }
-
-    public async Task<RentalDealView?> SubmitContractAsync(
-        Guid id,
+    public async Task<RentalDealView?> FinishAsync(
+        FinishRentalDealCommand command,
         string? ipAddress,
         string? userAgent,
         CancellationToken cancellationToken = default)
     {
-        var rental = await rentals.GetRentalAsync(id, cancellationToken);
+        var rental = await rentals.GetRentalAsync(command.RentalId, cancellationToken);
         if (rental is null)
         {
             return null;
         }
 
-        var payment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
-        if (payment is not { Status: PaymentStatus.Succeeded })
+        if (rental.Status != RentalStatus.Active)
         {
             throw new RentalDealException(
-                "payment_not_succeeded",
-                "Договор можно отправить на подписание только после оплаты.",
+                "rental_not_active",
+                "Завершить можно только активную аренду.",
                 409);
         }
 
-        var document = rental.ContractDocument;
-
-        if (document.Status == DocumentStatus.Draft)
+        if (command.ActualReturnDate > GetBusinessToday())
         {
-            var submitted = await documents.SubmitAsync(
-                document.Id,
+            throw new RentalDealException(
+                "invalid_return_date",
+                "Дата возврата не может быть в будущем.");
+        }
+
+        if (command.ActualReturnDate < rental.StartDate)
+        {
+            throw new RentalDealException(
+                "invalid_return_date",
+                "Дата возврата не может быть раньше даты начала аренды.");
+        }
+
+        var returnCondition = (command.ReturnCondition ?? string.Empty).Trim();
+        if (returnCondition.Length == 0)
+        {
+            throw new RentalDealException(
+                "return_condition_required",
+                "Укажите состояние имущества при возврате.");
+        }
+
+        if (returnCondition.Length > MaxReturnTextLength)
+        {
+            throw new RentalDealException(
+                "return_condition_too_long",
+                $"Состояние имущества не должно превышать {MaxReturnTextLength} символов.");
+        }
+
+        var damageDescription = (command.DamageDescription ?? string.Empty).Trim();
+        if (damageDescription.Length > MaxReturnTextLength)
+        {
+            throw new RentalDealException(
+                "damage_description_too_long",
+                $"Описание повреждений не должно превышать {MaxReturnTextLength} символов.");
+        }
+
+        var passport = await passports.GetPassportDataAsync(rental.UserId, cancellationToken);
+        var now = clock.GetUtcNow();
+        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var returnData = new ReturnActData(
+            command.ActualReturnDate,
+            command.ActualReturnTime,
+            returnCondition,
+            damageDescription);
+
+        var documentData = BuildDocumentData(
+            rental,
+            rental.User,
+            rental.Bike,
+            passport,
+            contractNumber,
+            returnData);
+        var returnContent = await contractGenerator.RenderReturnActAsync(
+            documentData,
+            cancellationToken);
+
+        var draft = await documents.CreateDraftAsync(
+            new CreateDraftSignableDocumentCommand(
+                rental.UserId,
+                DocumentKind.ReturnAct,
+                $"return-act-{documentData.ReturnActNumber}.pdf",
+                returnContent),
+            cancellationToken);
+
+        if (draft is null)
+        {
+            return null;
+        }
+
+        SignableDocumentView submitted;
+        try
+        {
+            submitted = await documents.SubmitAsync(
+                draft.Document.Id,
                 ipAddress,
                 userAgent,
-                cancellationToken);
-
-            if (submitted is not null)
-            {
-                document = submitted.Document;
-            }
+                cancellationToken) ?? draft;
         }
-        else if (document.Status is not (DocumentStatus.Pending or DocumentStatus.Signed))
+        catch
         {
-            throw new RentalDealException(
-                "contract_not_submittable",
-                "Договор нельзя отправить на подписание в текущем статусе.",
-                409);
+            await documents.DeleteDraftAsync(draft.Document.Id, cancellationToken);
+            throw;
         }
 
-        return ToView(rental, payment, document);
+        var returnAct = GetReturnAct(rental);
+        if (returnAct is null)
+        {
+            returnAct = new RentalAct
+            {
+                Id = Guid.NewGuid(),
+                RentalId = rental.Id,
+                ActType = ActType.Return,
+                CreatedAt = now
+            };
+            await rentals.AddRentalActAsync(returnAct, cancellationToken);
+            rental.Acts.Add(returnAct);
+        }
+
+        returnAct.DocumentId = submitted.Document.Id;
+        returnAct.Document = submitted.Document;
+        returnAct.ActualReturnDate = command.ActualReturnDate;
+        returnAct.ActualReturnTime = command.ActualReturnTime;
+        returnAct.ReturnCondition = returnCondition;
+        returnAct.DamageDescription = damageDescription;
+
+        rental.Status = RentalStatus.Finished;
+        rental.EndedAt = now;
+        rental.NextPaymentDue = null;
+        rental.Bike.Status = BikeStatus.Available;
+
+        await rentals.SaveChangesAsync(cancellationToken);
+
+        var payment = await rentals.GetLatestPaymentAsync(rental.Id, cancellationToken);
+        return await ToViewAsync(rental, payment, cancellationToken);
     }
 
     public async Task<RentalDealView?> CancelAsync(
@@ -528,28 +572,33 @@ public sealed class RentalDealService(
         }
 
         var payment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
+        var succeededPayment = await rentals.GetLatestSucceededPaymentAsync(
+            id,
+            cancellationToken);
 
         // Cancellation is only allowed while the deal is unpaid. Re-check the
         // provider first: the scheduled poller may not have caught a confirmation
         // that happened moments ago.
-        if (payment is { Status: PaymentStatus.Pending } &&
+        if (succeededPayment is null &&
+            payment is { Status: PaymentStatus.Pending } &&
             !string.IsNullOrWhiteSpace(payment.ProviderTxId))
         {
             var state = await tbank.GetStateAsync(payment.ProviderTxId, cancellationToken);
 
             if (state is { Confirmed: true })
             {
-                payment.Status = PaymentStatus.Succeeded;
-                payment.PaidAt = clock.GetUtcNow();
-                await rentals.SaveChangesAsync(cancellationToken);
+                await MarkPaymentSucceededAsync(rental, payment, state, cancellationToken);
+                succeededPayment = payment;
             }
             else if (state is { Failed: true })
             {
                 payment.Status = PaymentStatus.Failed;
+                await rentals.SaveChangesAsync(cancellationToken);
             }
         }
 
-        if (payment is { Status: PaymentStatus.Succeeded })
+        if (succeededPayment is not null ||
+            payment is { Status: PaymentStatus.Succeeded })
         {
             throw new RentalDealException(
                 "payment_already_succeeded",
@@ -561,6 +610,7 @@ public sealed class RentalDealService(
         {
             rental.Status = RentalStatus.Cancelled;
             rental.EndedAt = clock.GetUtcNow();
+            rental.NextPaymentDue = null;
             rental.Bike.Status = BikeStatus.Available;
         }
 
@@ -571,15 +621,22 @@ public sealed class RentalDealService(
 
         await rentals.SaveChangesAsync(cancellationToken);
 
-        return ToView(rental, payment, rental.ContractDocument);
+        return await ToViewAsync(rental, payment, cancellationToken);
     }
 
     public async Task<RentalRefreshResult> RefreshPendingAsync(
         CancellationToken cancellationToken = default)
     {
-        var ids = await rentals.GetRentalsWithPendingPaymentsAsync(
+        var paymentIds = await rentals.GetRentalsWithPendingPaymentsAsync(
             PendingBatchSize,
             cancellationToken);
+        var signingIds = await rentals.GetRentalIdsWithPendingSigningAsync(
+            PendingBatchSize,
+            cancellationToken);
+        var ids = paymentIds
+            .Concat(signingIds)
+            .Distinct()
+            .ToList();
 
         var succeeded = 0;
         var failed = 0;
@@ -603,9 +660,433 @@ public sealed class RentalDealService(
         return new RentalRefreshResult(ids.Count, succeeded, failed);
     }
 
-    private RentalDealView ToView(Rental rental, Payment? payment, SignableDocument document)
+    public async Task<RentalRefreshResult> ProcessDueRenewalsAsync(
+        CancellationToken cancellationToken = default)
     {
-        var paymentUrl = payment?.PaymentUrl;
+        var today = GetBusinessToday();
+        var ids = await rentals.GetDueRenewalRentalIdsAsync(
+            today,
+            PendingBatchSize,
+            cancellationToken);
+
+        var succeeded = 0;
+        var failed = 0;
+
+        foreach (var id in ids)
+        {
+            try
+            {
+                var rental = await rentals.GetRentalAsync(id, cancellationToken);
+                if (rental is null ||
+                    rental.Status != RentalStatus.Active ||
+                    rental.NextPaymentDue is not { } due ||
+                    due > today)
+                {
+                    continue;
+                }
+
+                var payment = await TryProcessRenewalAsync(
+                    rental,
+                    due,
+                    cancellationToken);
+
+                if (payment?.Status == PaymentStatus.Succeeded)
+                {
+                    succeeded++;
+                }
+                else if (payment?.Status == PaymentStatus.Failed)
+                {
+                    failed++;
+                }
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                failed++;
+            }
+        }
+
+        return new RentalRefreshResult(ids.Count, succeeded, failed);
+    }
+
+    private async Task SyncSigningDocumentsAsync(
+        Rental rental,
+        CancellationToken cancellationToken)
+    {
+        var allDocuments = new List<SignableDocument> { rental.ContractDocument };
+        allDocuments.AddRange(
+            rental.Acts
+                .Where(act => act.Document is not null)
+                .Select(act => act.Document!));
+
+        foreach (var document in allDocuments.DistinctBy(item => item.Id))
+        {
+            if (document.Status != DocumentStatus.Pending)
+            {
+                continue;
+            }
+
+            var refreshed = await documents.RefreshAsync(document.Id, cancellationToken);
+            if (refreshed is not null)
+            {
+                ApplyDocumentState(document, refreshed.Document);
+            }
+        }
+    }
+
+    private Task<bool> ArePrimaryDocumentsSignedAsync(
+        Rental rental,
+        CancellationToken cancellationToken)
+    {
+        if (rental.ContractDocument?.Status != DocumentStatus.Signed)
+        {
+            return Task.FromResult(false);
+        }
+
+        var handoverDocument = GetHandoverAct(rental)?.Document;
+        return Task.FromResult(
+            handoverDocument is null || handoverDocument.Status == DocumentStatus.Signed);
+    }
+
+    private async Task<Payment?> CreateInitialPaymentAsync(
+        Rental rental,
+        CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var periodStart = rental.StartDate;
+        var periodEnd = periodStart.AddDays(rental.TermDays - 1);
+        var amountKop = CalculatePeriodAmount(rental);
+        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var payment = new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = rental.UserId,
+            RentalId = rental.Id,
+            Kind = PaymentKind.Daily,
+            PeriodStart = periodStart,
+            PeriodEnd = periodEnd,
+            AmountKop = amountKop,
+            Status = PaymentStatus.Pending,
+            CreatedAt = now
+        };
+
+        var session = await tbank.InitAsync(
+            new TBankInitRequest(
+                payment.Id,
+                amountKop,
+                $"Прокат велосипеда «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.",
+                Recurrent: true,
+                CustomerKey: rental.UserId.ToString("N")),
+            cancellationToken);
+
+        payment.ProviderTxId = session.PaymentId;
+        payment.PaymentUrl = session.PaymentUrl;
+
+        await rentals.AddPaymentAsync(payment, cancellationToken);
+        await rentals.SaveChangesAsync(cancellationToken);
+
+        return payment;
+    }
+
+    private async Task RefreshPaymentStateAsync(
+        Rental rental,
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        var state = await tbank.GetStateAsync(payment.ProviderTxId!, cancellationToken);
+        if (state is null)
+        {
+            return;
+        }
+
+        if (state.Confirmed)
+        {
+            await MarkPaymentSucceededAsync(rental, payment, state, cancellationToken);
+        }
+        else if (state.Failed)
+        {
+            await MarkPaymentFailedAsync(rental, payment, cancellationToken);
+        }
+    }
+
+    private async Task MarkPaymentSucceededAsync(
+        Rental rental,
+        Payment payment,
+        TBankPaymentState state,
+        CancellationToken cancellationToken)
+    {
+        payment.Status = PaymentStatus.Succeeded;
+        payment.PaidAt ??= clock.GetUtcNow();
+
+        if (!string.IsNullOrWhiteSpace(state.RebillId))
+        {
+            var method = await rentals.GetPaymentMethodByTokenAsync(
+                payment.UserId,
+                CardProvider,
+                state.RebillId,
+                cancellationToken);
+
+            if (method is null)
+            {
+                method = new PaymentMethod
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = payment.UserId,
+                    Provider = CardProvider,
+                    Token = state.RebillId,
+                    CardMask = state.CardMask,
+                    CardBrand = state.CardBrand,
+                    IsDefault = true,
+                    CreatedAt = clock.GetUtcNow()
+                };
+                await rentals.AddPaymentMethodAsync(method, cancellationToken);
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(state.CardMask))
+                {
+                    method.CardMask = state.CardMask;
+                }
+
+                if (!string.IsNullOrWhiteSpace(state.CardBrand))
+                {
+                    method.CardBrand = state.CardBrand;
+                }
+            }
+
+            payment.MethodId = method.Id;
+            payment.Method = method;
+        }
+
+        if (payment.PeriodEnd is { } periodEnd)
+        {
+            rental.NextPaymentDue = periodEnd.AddDays(1);
+        }
+
+        await rentals.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task MarkPaymentFailedAsync(
+        Rental rental,
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        payment.Status = PaymentStatus.Failed;
+
+        if (IsInitialPayment(rental, payment))
+        {
+            rental.Status = RentalStatus.Cancelled;
+            rental.EndedAt = clock.GetUtcNow();
+            rental.NextPaymentDue = null;
+            rental.Bike.Status = BikeStatus.Available;
+        }
+
+        await rentals.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<Payment?> TryProcessRenewalAsync(
+        Rental rental,
+        DateOnly due,
+        CancellationToken cancellationToken)
+    {
+        if (rental.Status != RentalStatus.Active ||
+            rental.NextPaymentDue is not { } nextDue ||
+            nextDue > due)
+        {
+            return null;
+        }
+
+        if (!await ArePrimaryDocumentsSignedAsync(rental, cancellationToken))
+        {
+            return null;
+        }
+
+        var existing = await rentals.GetPaymentForPeriodAsync(
+            rental.Id,
+            due,
+            cancellationToken);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var latestSucceeded = await rentals.GetLatestSucceededPaymentAsync(
+            rental.Id,
+            cancellationToken);
+        var method = latestSucceeded?.Method;
+        if (method is null || string.IsNullOrWhiteSpace(method.Token))
+        {
+            return null;
+        }
+
+        return await ChargeRenewalAsync(rental, due, method, cancellationToken);
+    }
+
+    private async Task<Payment> ChargeRenewalAsync(
+        Rental rental,
+        DateOnly due,
+        PaymentMethod method,
+        CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var payment = new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = rental.UserId,
+            RentalId = rental.Id,
+            MethodId = method.Id,
+            Method = method,
+            Kind = PaymentKind.Daily,
+            PeriodStart = due,
+            PeriodEnd = due.AddDays(rental.TermDays - 1),
+            AmountKop = CalculatePeriodAmount(rental),
+            Status = PaymentStatus.Pending,
+            CreatedAt = now
+        };
+
+        await rentals.AddPaymentAsync(payment, cancellationToken);
+
+        try
+        {
+            var session = await tbank.InitAsync(
+                new TBankInitRequest(
+                    payment.Id,
+                    payment.AmountKop,
+                    $"Продление аренды «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.",
+                    OperationInitiatorType: "R"),
+                cancellationToken);
+
+            payment.ProviderTxId = session.PaymentId;
+
+            var state = await tbank.ChargeAsync(
+                new TBankChargeRequest(session.PaymentId, method.Token),
+                cancellationToken);
+
+            if (state.Confirmed)
+            {
+                payment.Status = PaymentStatus.Succeeded;
+                payment.PaidAt = now;
+                if (payment.PeriodEnd is { } periodEnd)
+                {
+                    rental.NextPaymentDue = periodEnd.AddDays(1);
+                }
+            }
+            else if (state.Failed)
+            {
+                payment.Status = PaymentStatus.Failed;
+            }
+
+            await rentals.SaveChangesAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            payment.Status = PaymentStatus.Failed;
+            await rentals.SaveChangesAsync(cancellationToken);
+        }
+
+        return payment;
+    }
+
+    private RentalDocumentData BuildDocumentData(
+        Rental rental,
+        User user,
+        Bike bike,
+        PassportData? passport,
+        string contractNumber,
+        ReturnActData? returnAct = null)
+    {
+        var periodStart = rental.StartDate;
+        var periodEnd = periodStart.AddDays(rental.TermDays - 1);
+        var batteries = rental.Batteries
+            .OrderBy(battery => battery.Brand, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(battery => new ContractBatteryData(
+                battery.Brand,
+                battery.Name,
+                battery.CompatibleModels,
+                battery.DailyPriceKop,
+                battery.ValueKop,
+                battery.LossPenaltyKop))
+            .ToList();
+
+        return new RentalDocumentData(
+            ContractNumber: contractNumber,
+            HandoverActNumber: BuildHandoverActNumber(contractNumber),
+            ReturnActNumber: BuildReturnActNumber(contractNumber),
+            ContractDate: DateOnly.FromDateTime(GetBusinessTime(rental.StartedAt).DateTime),
+            RentalId: rental.Id,
+            CustomerId: user.Id,
+            CustomerFullName: BuildFullName(user),
+            CustomerPhone: user.Phone,
+            CustomerEmail: user.Email,
+            CustomerBirthDate: user.BirthDate,
+            PassportSeries: passport?.Series,
+            PassportNumber: passport?.Number,
+            PassportIssuedBy: passport?.IssuedBy,
+            PassportIssueDate: passport?.IssueDate,
+            PassportRegistration: passport?.RegistrationAddress,
+            CustomerActualAddress: passport?.ActualAddress ?? passport?.RegistrationAddress,
+            PeriodStart: periodStart,
+            PeriodEnd: periodEnd,
+            Days: rental.TermDays,
+            BikeName: bike.Name,
+            BikeInventoryNo: bike.InventoryNo,
+            BikeSerialNo: bike.SerialNo,
+            DailyPriceKop: rental.DailyPriceKop,
+            TotalKop: CalculatePeriodAmount(rental),
+            DepositKop: rental.DepositKop,
+            BikeValueKop: bike.ValueKop,
+            BikeLossPenaltyKop: bike.LossPenaltyKop,
+            Charger: bike.Charger,
+            ChargerValueKop: bike.ChargerValueKop,
+            Batteries: batteries,
+            Requisites: new ContractRequisites(
+                options.LessorName,
+                options.LessorInn,
+                options.LessorOgrn,
+                options.LessorAddress,
+                options.LessorPhone,
+                options.LessorEmail,
+                options.SettlementRequisites,
+                options.PickupAddress,
+                options.WorkingHours,
+                options.Site,
+                options.PrivacyPolicyUrl,
+                options.StorageTerm,
+                options.SignatureKind,
+                options.RefundPeriod,
+                options.MaterialLiabilityYearKop),
+            Return: returnAct);
+    }
+
+    private async Task<RentalDealView> ToViewAsync(
+        Rental rental,
+        Payment? payment,
+        CancellationToken cancellationToken)
+    {
+        var contractDocument = rental.ContractDocument;
+        var handoverDocument = GetHandoverAct(rental)?.Document;
+        var returnAct = GetReturnAct(rental);
+        var returnDocument = returnAct?.Document;
+        var periodStart = payment?.PeriodStart ?? rental.StartDate;
+        var periodEnd = payment?.PeriodEnd
+            ?? rental.StartDate.AddDays(Math.Max(1, rental.TermDays) - 1);
+        var succeededPayment = payment is { Status: PaymentStatus.Succeeded }
+            ? payment
+            : await rentals.GetLatestSucceededPaymentAsync(rental.Id, cancellationToken);
+        var rentalPeriodStart = rental.StartDate;
+        var rentalPeriodEnd = succeededPayment?.PeriodEnd ?? periodEnd;
+        var paymentUrl = payment is { Status: PaymentStatus.Pending }
+            ? payment.PaymentUrl
+            : null;
+        var batteries = rental.Batteries
+            .OrderBy(battery => battery.Brand, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         return new RentalDealView(
             rental.Id,
@@ -615,13 +1096,13 @@ public sealed class RentalDealService(
             rental.BikeId,
             rental.Bike.Name,
             rental.Bike.InventoryNo,
-            payment?.PeriodStart ?? DateOnly.FromDateTime(rental.StartedAt.UtcDateTime),
-            payment?.PeriodEnd ?? DateOnly.FromDateTime(rental.StartedAt.UtcDateTime),
-            payment is null || payment.PeriodStart is null || payment.PeriodEnd is null
-                ? 0
-                : payment.PeriodEnd.Value.DayNumber - payment.PeriodStart.Value.DayNumber + 1,
+            periodStart,
+            periodEnd,
+            rentalPeriodStart,
+            rentalPeriodEnd,
+            rental.TermDays,
             rental.DailyPriceKop,
-            payment?.AmountKop ?? rental.DailyPriceKop,
+            payment?.AmountKop ?? CalculatePeriodAmount(rental),
             rental.DepositKop,
             rental.StartedAt,
             rental.Status.ToString().ToLowerInvariant(),
@@ -631,12 +1112,22 @@ public sealed class RentalDealService(
             string.IsNullOrWhiteSpace(paymentUrl)
                 ? null
                 : qrCodes.CreatePngDataUrl(paymentUrl),
-            document.Id,
-            document.Status.ToString().ToLowerInvariant(),
-            document.Status == DocumentStatus.Signed,
-            rental.Batteries
-                .OrderBy(battery => battery.Brand, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
+            payment?.Method?.CardMask,
+            rental.NextPaymentDue,
+            contractDocument?.Id ?? Guid.Empty,
+            contractDocument?.Status.ToString().ToLowerInvariant() ?? "missing",
+            contractDocument?.Status == DocumentStatus.Signed,
+            handoverDocument?.Id,
+            handoverDocument?.Status.ToString().ToLowerInvariant(),
+            handoverDocument?.Status == DocumentStatus.Signed,
+            returnDocument?.Id,
+            returnDocument?.Status.ToString().ToLowerInvariant(),
+            returnDocument?.Status == DocumentStatus.Signed,
+            returnAct?.ActualReturnDate,
+            returnAct?.ActualReturnTime,
+            returnAct?.ReturnCondition,
+            returnAct?.DamageDescription,
+            batteries
                 .Select(battery => new RentalBatteryView(
                     battery.BatteryId,
                     battery.Brand,
@@ -646,11 +1137,49 @@ public sealed class RentalDealService(
                     battery.ValueKop,
                     battery.LossPenaltyKop))
                 .ToList(),
-            rental.Batteries.Sum(battery => battery.DailyPriceKop));
+            batteries.Sum(battery => battery.DailyPriceKop));
     }
 
-    private static string BuildContractNumber(Guid rentalId, DateTimeOffset now)
-        => $"ДП-{now:yyyyMMdd}-{rentalId.ToString("N")[..8].ToUpperInvariant()}";
+    private static RentalAct? GetHandoverAct(Rental rental)
+        => rental.Acts.FirstOrDefault(act => act.ActType == ActType.Handover);
+
+    private static RentalAct? GetReturnAct(Rental rental)
+        => rental.Acts.FirstOrDefault(act => act.ActType == ActType.Return);
+
+    private static void ApplyDocumentState(
+        SignableDocument target,
+        SignableDocument source)
+    {
+        target.Status = source.Status;
+        target.ExternalDocId = source.ExternalDocId;
+        target.SignedAt = source.SignedAt;
+        target.FileKey = source.FileKey;
+        target.ContentHash = source.ContentHash;
+    }
+
+    private static bool IsInitialPayment(Rental rental, Payment payment)
+        => payment.PeriodStart is not null && payment.PeriodStart == rental.StartDate;
+
+    private static int CalculatePeriodAmount(Rental rental)
+        => checked(
+            (rental.DailyPriceKop +
+             rental.Batteries.Sum(battery => battery.DailyPriceKop)) *
+            Math.Max(1, rental.TermDays));
+
+    private string BuildContractNumber(Guid rentalId, DateTimeOffset now)
+        => $"ДП-{GetBusinessTime(now):yyyyMMdd}-{rentalId.ToString("N")[..8].ToUpperInvariant()}";
+
+    private DateOnly GetBusinessToday()
+        => DateOnly.FromDateTime(GetBusinessTime(clock.GetUtcNow()).DateTime);
+
+    private DateTimeOffset GetBusinessTime(DateTimeOffset value)
+        => value.ToOffset(TimeSpan.FromMinutes(options.TimeZoneOffsetMinutes));
+
+    private static string BuildHandoverActNumber(string contractNumber)
+        => $"{contractNumber}/АП";
+
+    private static string BuildReturnActNumber(string contractNumber)
+        => $"{contractNumber}/АС";
 
     private static string BuildFullName(User user)
         => string.Join(

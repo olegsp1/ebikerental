@@ -23,10 +23,18 @@ public sealed class RentalActConfiguration : IEntityTypeConfiguration<RentalAct>
         builder.Property(x => x.DocumentId).HasColumnName("document_id");
         builder.Property(x => x.Checklist).HasColumnName("checklist").HasColumnType("jsonb");
         builder.Property(x => x.PhotoKeys).HasColumnName("photo_keys").HasColumnType("text[]");
+        builder.Property(x => x.ActualReturnDate).HasColumnName("actual_return_date");
+        builder.Property(x => x.ActualReturnTime).HasColumnName("actual_return_time");
+        builder.Property(x => x.ReturnCondition).HasColumnName("return_condition");
+        builder.Property(x => x.DamageDescription).HasColumnName("damage_description");
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
 
+        builder.HasIndex(x => new { x.RentalId, x.ActType })
+            .IsUnique()
+            .HasDatabaseName("uq_rental_acts_rental_type");
+
         builder.HasOne(x => x.Rental)
-            .WithMany()
+            .WithMany(x => x.Acts)
             .HasForeignKey(x => x.RentalId);
         builder.HasOne(x => x.Document)
             .WithMany()

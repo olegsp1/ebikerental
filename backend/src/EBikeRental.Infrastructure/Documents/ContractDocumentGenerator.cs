@@ -10,21 +10,75 @@ namespace EBikeRental.Infrastructure.Documents;
 
 public sealed class ContractDocumentGenerator : IContractDocumentGenerator
 {
-    internal const string TemplateResource = "EBikeRental.Infrastructure.contract-template.html";
+    internal const string FrameworkTemplateResource =
+        "EBikeRental.Infrastructure.framework-contract-template.html";
+    internal const string HandoverTemplateResource =
+        "EBikeRental.Infrastructure.handover-act-template.html";
+    internal const string ReturnTemplateResource =
+        "EBikeRental.Infrastructure.return-act-template.html";
 
     private static readonly Regex PlaceholderPattern = new(
         @"\{\{(?<token>[^{}]+)\}\}",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private static readonly Lazy<string> TemplateHtml = new(LoadTemplate);
+    private static readonly Lazy<string> FrameworkTemplate = new(
+        () => LoadTemplate(FrameworkTemplateResource));
+    private static readonly Lazy<string> HandoverTemplate = new(
+        () => LoadTemplate(HandoverTemplateResource));
+    private static readonly Lazy<string> ReturnTemplate = new(
+        () => LoadTemplate(ReturnTemplateResource));
 
-    public async Task<byte[]> RenderAsync(
-        ContractDocumentData data,
+    public Task<byte[]> RenderFrameworkContractAsync(
+        RentalDocumentData data,
         CancellationToken cancellationToken = default)
+        => RenderAsync(
+            FrameworkTemplate,
+            ContractTokenValues.BuildFramework(data),
+            cancellationToken);
+
+    public Task<byte[]> RenderHandoverActAsync(
+        RentalDocumentData data,
+        CancellationToken cancellationToken = default)
+        => RenderAsync(
+            HandoverTemplate,
+            ContractTokenValues.BuildHandover(data),
+            cancellationToken);
+
+    public Task<byte[]> RenderReturnActAsync(
+        RentalDocumentData data,
+        CancellationToken cancellationToken = default)
+        => RenderAsync(
+            ReturnTemplate,
+            ContractTokenValues.BuildReturn(data),
+            cancellationToken);
+
+    internal static string BuildHtml(
+        Lazy<string> template,
+        IReadOnlyDictionary<string, string> values)
+    {
+        return PlaceholderPattern.Replace(template.Value, match =>
+        {
+            var token = match.Groups["token"].Value.Trim();
+            if (!values.TryGetValue(token, out var value))
+            {
+                throw new InvalidOperationException(
+                    $"Document template placeholder '{{{{{token}}}}}' has no value.");
+            }
+
+            return WebUtility.HtmlEncode(value)
+                .Replace("\r\n", "<br>", StringComparison.Ordinal)
+                .Replace("\n", "<br>", StringComparison.Ordinal);
+        });
+    }
+
+    private static async Task<byte[]> RenderAsync(
+        Lazy<string> template,
+        IReadOnlyDictionary<string, string> values,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var html = BuildHtml(data);
+        var html = BuildHtml(template, values);
         var launchOptions = new LaunchOptions
         {
             Headless = true,
@@ -68,31 +122,12 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
         return pdf;
     }
 
-    internal static string BuildHtml(ContractDocumentData data)
-    {
-        var values = ContractTokenValues.Build(data);
-
-        return PlaceholderPattern.Replace(TemplateHtml.Value, match =>
-        {
-            var token = match.Groups["token"].Value.Trim();
-            if (!values.TryGetValue(token, out var value))
-            {
-                throw new InvalidOperationException(
-                    $"Contract template placeholder '{{{{{token}}}}}' has no value.");
-            }
-
-            return WebUtility.HtmlEncode(value)
-                .Replace("\r\n", "<br>", StringComparison.Ordinal)
-                .Replace("\n", "<br>", StringComparison.Ordinal);
-        });
-    }
-
-    private static string LoadTemplate()
+    private static string LoadTemplate(string resourceName)
     {
         using var stream = typeof(ContractDocumentGenerator).Assembly
-            .GetManifestResourceStream(TemplateResource)
+            .GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException(
-                $"Embedded resource '{TemplateResource}' was not found.");
+                $"Embedded resource '{resourceName}' was not found.");
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
         return reader.ReadToEnd();

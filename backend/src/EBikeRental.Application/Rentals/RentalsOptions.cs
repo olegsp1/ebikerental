@@ -36,6 +36,13 @@ public sealed class RentalsOptions
 
     public bool PollingEnabled { get; set; } = true;
     public int PollingIntervalSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Business timezone offset from UTC used for rental calendar dates
+    /// (contract date, start date, renewals and return date checks).
+    /// Defaults to Moscow time (UTC+3, Cheboksary).
+    /// </summary>
+    public int TimeZoneOffsetMinutes { get; set; } = 180;
 }
 
 public sealed record ContractRequisites(
@@ -63,32 +70,4 @@ public sealed record ContractBatteryData(
     int ValueKop,
     int LossPenaltyKop);
 
-public sealed record ContractDocumentData(
-    string ContractNumber,
-    string DealNumber,
-    DateOnly ContractDate,
-    string CustomerFullName,
-    string CustomerPhone,
-    string? CustomerEmail,
-    DateOnly? CustomerBirthDate,
-    string? PassportSeries,
-    string? PassportNumber,
-    string? PassportIssuedBy,
-    DateOnly? PassportIssueDate,
-    string? PassportRegistration,
-    string? CustomerActualAddress,
-    DateOnly PeriodStart,
-    DateOnly PeriodEnd,
-    int Days,
-    string BikeBrand,
-    string BikeInventoryNo,
-    string? BikeSerialNo,
-    int DailyPriceKop,
-    int TotalKop,
-    int DepositKop,
-    int BikeValueKop,
-    int BikeLossPenaltyKop,
-    string? Charger,
-    int ChargerValueKop,
-    IReadOnlyList<ContractBatteryData> Batteries,
-    ContractRequisites Requisites);
+

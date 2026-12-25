@@ -1,5 +1,9 @@
 import { api } from './client'
-import type { CreateRentalDealPayload, RentalDeal } from '../types/rental'
+import type {
+  CreateRentalDealPayload,
+  FinishRentalDealPayload,
+  RentalDeal,
+} from '../types/rental'
 
 export const rentalsApi = {
   list: () => api.get<RentalDeal[]>('/admin/rental-deals'),
@@ -11,12 +15,7 @@ export const rentalsApi = {
     api.post<RentalDeal>(`/admin/rental-deals/${id}/cancel`, {}),
   confirmPayment: (id: string) =>
     api.post<RentalDeal>(`/admin/rental-deals/${id}/confirm`, {}),
-  submitContract: (id: string) =>
-    api.post<RentalDeal>(`/admin/rental-deals/${id}/submit`, {}),
-  replaceContract: (id: string, file: File) => {
-    const form = new FormData()
-    form.append('file', file)
-    return api.putForm<RentalDeal>(`/admin/rental-deals/${id}/contract`, form)
-  },
+  finish: (id: string, payload: FinishRentalDealPayload) =>
+    api.post<RentalDeal>(`/admin/rental-deals/${id}/finish`, payload),
   myDeals: () => api.get<RentalDeal[]>('/account/rental-deals'),
 }

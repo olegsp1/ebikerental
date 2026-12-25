@@ -9,6 +9,12 @@ public sealed record CreateRentalDealRequest(
     int? Days,
     IReadOnlyList<Guid>? BatteryIds = null);
 
+public sealed record FinishRentalDealRequest(
+    DateOnly ActualReturnDate,
+    TimeOnly ActualReturnTime,
+    string ReturnCondition,
+    string? DamageDescription);
+
 public sealed record RentalBatteryResponse(
     Guid BatteryId,
     string Brand,
@@ -28,6 +34,8 @@ public sealed record RentalDealResponse(
     string BikeInventoryNo,
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
+    DateOnly RentalPeriodStart,
+    DateOnly RentalPeriodEnd,
     int Days,
     int DailyPriceKop,
     int AmountKop,
@@ -38,9 +46,21 @@ public sealed record RentalDealResponse(
     string PaymentStatus,
     string? PaymentUrl,
     string? QrCodeDataUrl,
+    string? CardMask,
+    DateOnly? NextPaymentDue,
     Guid DocumentId,
     string DocumentStatus,
     bool DocumentSigned,
+    Guid? HandoverDocumentId,
+    string? HandoverDocumentStatus,
+    bool HandoverDocumentSigned,
+    Guid? ReturnDocumentId,
+    string? ReturnDocumentStatus,
+    bool ReturnDocumentSigned,
+    DateOnly? ActualReturnDate,
+    TimeOnly? ActualReturnTime,
+    string? ReturnCondition,
+    string? DamageDescription,
     IReadOnlyList<RentalBatteryResponse> Batteries,
     int BatteriesDailyPriceKop)
 {
@@ -54,6 +74,8 @@ public sealed record RentalDealResponse(
         view.BikeInventoryNo,
         view.PeriodStart,
         view.PeriodEnd,
+        view.RentalPeriodStart,
+        view.RentalPeriodEnd,
         view.Days,
         view.DailyPriceKop,
         view.AmountKop,
@@ -64,9 +86,21 @@ public sealed record RentalDealResponse(
         view.PaymentStatus,
         view.PaymentUrl,
         view.QrCodeDataUrl,
+        view.CardMask,
+        view.NextPaymentDue,
         view.DocumentId,
         view.DocumentStatus,
         view.DocumentSigned,
+        view.HandoverDocumentId,
+        view.HandoverDocumentStatus,
+        view.HandoverDocumentSigned,
+        view.ReturnDocumentId,
+        view.ReturnDocumentStatus,
+        view.ReturnDocumentSigned,
+        view.ActualReturnDate,
+        view.ActualReturnTime,
+        view.ReturnCondition,
+        view.DamageDescription,
         view.Batteries
             .Select(battery => new RentalBatteryResponse(
                 battery.BatteryId,

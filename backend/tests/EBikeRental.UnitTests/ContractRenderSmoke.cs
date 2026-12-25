@@ -7,7 +7,7 @@ namespace EBikeRental.UnitTests;
 public sealed class ContractRenderSmoke
 {
     [Fact]
-    public async Task RenderSample()
+    public async Task RenderAllRentalDocuments()
     {
         var generator = new ContractDocumentGenerator();
         var requisites = new ContractRequisites(
@@ -27,33 +27,37 @@ public sealed class ContractRenderSmoke
             "10 (десяти) календарных дней",
             300_000_00);
 
-        var data = new ContractDocumentData(
-            "ДП-20261207-AB12CD34",
-            "ДП-20261207-AB12CD34",
-            new DateOnly(2026, 12, 7),
-            "Пелеев Артём Владимирович",
-            "+7 999 123-45-67",
-            "artem@example.com",
-            new DateOnly(1990, 5, 12),
-            "1234",
-            "567890",
-            "ОВД района Тверское г. Москвы",
-            new DateOnly(2014, 6, 20),
-            "г. Чебоксары, ул. Ленина, д. 1, кв. 2",
-            "г. Чебоксары, ул. Ленина, д. 1, кв. 2",
-            new DateOnly(2026, 12, 7),
-            new DateOnly(2026, 12, 13),
-            7,
-            "Elberg A-900",
-            "INV-001",
-            "SN-001",
-            50000,
-            350000,
-            500000,
-            2_000_000,
-            1_500_000,
-            "Elvira 54.6V 2A",
-            150_000,
+        var data = new RentalDocumentData(
+            ContractNumber: "ДП-20261207-AB12CD34",
+            HandoverActNumber: "ДП-20261207-AB12CD34/АП",
+            ReturnActNumber: "ДП-20261207-AB12CD34/АС",
+            ContractDate: new DateOnly(2026, 12, 7),
+            RentalId: Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+            CustomerId: Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+            CustomerFullName: "Пелеев Артём Владимирович",
+            CustomerPhone: "+7 999 123-45-67",
+            CustomerEmail: "artem@example.com",
+            CustomerBirthDate: new DateOnly(1990, 5, 12),
+            PassportSeries: "1234",
+            PassportNumber: "567890",
+            PassportIssuedBy: "ОВД района Тверское г. Москвы",
+            PassportIssueDate: new DateOnly(2014, 6, 20),
+            PassportRegistration: "г. Чебоксары, ул. Ленина, д. 1, кв. 2",
+            CustomerActualAddress: "г. Чебоксары, ул. Ленина, д. 1, кв. 2",
+            PeriodStart: new DateOnly(2026, 12, 7),
+            PeriodEnd: new DateOnly(2026, 12, 13),
+            Days: 7,
+            BikeName: "Elberg A-900",
+            BikeInventoryNo: "INV-001",
+            BikeSerialNo: "SN-001",
+            DailyPriceKop: 50000,
+            TotalKop: 350000,
+            DepositKop: 500000,
+            BikeValueKop: 2_000_000,
+            BikeLossPenaltyKop: 1_500_000,
+            Charger: "Elvira 54.6V 2A",
+            ChargerValueKop: 150_000,
+            Batteries:
             [
                 new ContractBatteryData(
                     "Elvira",
@@ -64,28 +68,48 @@ public sealed class ContractRenderSmoke
                     2_000_000),
                 new ContractBatteryData(
                     "Elvira",
-                    "48V 12Ah",
-                    "Elvira City 26",
+                    "48V 16Ah",
+                    "Elvira Cargo",
                     5000,
-                    1500000,
-                    2_000_000)
+                    2000000,
+                    2_500_000)
             ],
-            requisites);
+            Requisites: requisites,
+            Return: new ReturnActData(
+                new DateOnly(2026, 12, 12),
+                new TimeOnly(14, 30),
+                "Без видимых повреждений, комплектация полная",
+                "Нет"));
 
-        var pdf = await generator.RenderAsync(data);
+        var tempDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Temp",
+            "opencode");
+        Directory.CreateDirectory(tempDir);
 
-        Assert.True(pdf.Length > 100_000);
+        var framework = await generator.RenderFrameworkContractAsync(data);
+        Assert.True(framework.Length > 100_000);
+        AssertPages(framework, expectedPages: 6);
+        File.WriteAllBytes(Path.Combine(tempDir, "framework-contract-sample.pdf"), framework);
 
+        var handover = await generator.RenderHandoverActAsync(data);
+        Assert.True(handover.Length > 100_000);
+        Assert.True(CountPages(handover) >= 1);
+        File.WriteAllBytes(Path.Combine(tempDir, "handover-act-sample.pdf"), handover);
+
+        var returnAct = await generator.RenderReturnActAsync(data);
+        Assert.True(returnAct.Length > 50_000);
+        Assert.True(CountPages(returnAct) >= 1);
+        File.WriteAllBytes(Path.Combine(tempDir, "return-act-sample.pdf"), returnAct);
+    }
+
+    private static void AssertPages(byte[] pdf, int expectedPages)
+        => Assert.Equal(expectedPages, CountPages(pdf));
+
+    private static int CountPages(byte[] pdf)
+    {
         using var rendered = new MemoryStream(pdf, writable: false);
         using var document = PdfReader.Open(rendered, PdfDocumentOpenMode.Import);
-        Assert.Equal(3, document.PageCount);
-
-        File.WriteAllBytes(
-            Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Temp",
-                "opencode",
-                "contract-sample.pdf"),
-            pdf);
+        return document.PageCount;
     }
 }

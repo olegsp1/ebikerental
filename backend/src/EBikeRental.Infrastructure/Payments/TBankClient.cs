@@ -44,6 +44,13 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["Language"] = "ru"
         };
 
+        if (request.Recurrent)
+        {
+            payload["Recurrent"] = "Y";
+            AddIfSet(payload, "CustomerKey", request.CustomerKey);
+        }
+
+        AddIfSet(payload, "OperationInitiatorType", request.OperationInitiatorType);
         AddIfSet(payload, "NotificationURL", options.NotificationUrl);
         AddIfSet(payload, "SuccessURL", options.SuccessUrl);
         AddIfSet(payload, "FailURL", options.FailUrl);
@@ -66,14 +73,16 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
         var paymentId = GetString(root, "PaymentId");
         var paymentUrl = GetString(root, "PaymentURL");
 
-        if (string.IsNullOrWhiteSpace(paymentId) || string.IsNullOrWhiteSpace(paymentUrl))
+        var isMitInit = !string.IsNullOrWhiteSpace(request.OperationInitiatorType);
+        if (string.IsNullOrWhiteSpace(paymentId) ||
+            (!isMitInit && string.IsNullOrWhiteSpace(paymentUrl)))
         {
             throw new TBankException("T-Bank Init response has no PaymentId or PaymentURL.");
         }
 
         return new TBankPaymentSession(
             paymentId,
-            paymentUrl,
+            paymentUrl ?? string.Empty,
             GetString(root, "Status") ?? "NEW");
     }
 
@@ -120,11 +129,79 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             return null;
         }
 
-        return new TBankPaymentState(
+        return BuildState(
             GetString(root, "PaymentId") ?? paymentId,
             status,
+            root);
+    }
+
+    public async Task<TBankPaymentState> ChargeAsync(
+        TBankChargeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (options.SandboxEmulator)
+        {
+            // The emulator has no real card to decline, so a saved sandbox card
+            // is charged successfully and the rental is renewed automatically.
+            return new TBankPaymentState(
+                request.PaymentId,
+                "CONFIRMED",
+                Confirmed: true,
+                Failed: false,
+                RebillId: request.RebillId);
+        }
+
+        EnsureConfigured();
+
+        if (string.IsNullOrWhiteSpace(request.PaymentId) ||
+            string.IsNullOrWhiteSpace(request.RebillId))
+        {
+            throw new TBankException("T-Bank Charge requires PaymentId and RebillId.");
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["TerminalKey"] = options.TerminalKey,
+            ["PaymentId"] = request.PaymentId,
+            ["RebillId"] = request.RebillId
+        };
+
+        payload["Token"] = TBankToken.Compute(payload, options.Password);
+
+        using var response = await http.PostAsync(
+            Url("Charge"),
+            JsonContent.Create(payload),
+            cancellationToken);
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        EnsureHttpSuccess(response, "Charge", body);
+
+        using var json = ParseJson(body);
+        var root = json.RootElement;
+
+        EnsureProviderSuccess(root, "Charge");
+
+        var status = GetString(root, "Status") ?? "CONFIRMED";
+        return BuildState(
+            GetString(root, "PaymentId") ?? request.PaymentId,
+            status,
+            root);
+    }
+
+    private static TBankPaymentState BuildState(
+        string paymentId,
+        string status,
+        JsonElement root)
+    {
+        return new TBankPaymentState(
+            paymentId,
+            status,
             Confirmed: string.Equals(status, "CONFIRMED", StringComparison.OrdinalIgnoreCase),
-            Failed: FailedStatuses.Contains(status));
+            Failed: FailedStatuses.Contains(status),
+            RebillId: GetString(root, "RebillId"),
+            CardMask: GetString(root, "Pan") ?? GetString(root, "MaskedCard"),
+            CardBrand: GetString(root, "CardType") ?? GetString(root, "CardBrand"),
+            CardId: GetString(root, "CardId"));
     }
 
     private static void AddIfSet(

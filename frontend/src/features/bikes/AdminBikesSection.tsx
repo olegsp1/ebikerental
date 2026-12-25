@@ -821,8 +821,8 @@ export function AdminBikesSection() {
                     ) : activeDeal ? (
                       <>
                         Арендует: <strong>{customerLabel(activeDeal)}</strong> ·{' '}
-                        {formatDateOnly(activeDeal.periodStart)} —{' '}
-                        {formatDateOnly(activeDeal.periodEnd)} ·{' '}
+                        {formatDateOnly(activeDeal.rentalPeriodStart)} —{' '}
+                        {formatDateOnly(activeDeal.rentalPeriodEnd)} ·{' '}
                         {dealStatusLabel(activeDeal.status)} ·{' '}
                         {paymentStatusLabel(activeDeal.paymentStatus)}
                       </>
@@ -836,8 +836,9 @@ export function AdminBikesSection() {
                       <ul>
                         {bikeDeals.map((deal) => (
                           <li key={deal.id}>
-                            {customerLabel(deal)} · {formatDateOnly(deal.periodStart)} —{' '}
-                            {formatDateOnly(deal.periodEnd)} ·{' '}
+                            {customerLabel(deal)} ·{' '}
+                            {formatDateOnly(deal.rentalPeriodStart)} —{' '}
+                            {formatDateOnly(deal.rentalPeriodEnd)} ·{' '}
                             {dealStatusLabel(deal.status)} ·{' '}
                             {paymentStatusLabel(deal.paymentStatus)}
                           </li>

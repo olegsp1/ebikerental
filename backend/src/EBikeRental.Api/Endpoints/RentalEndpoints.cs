@@ -7,8 +7,6 @@ namespace EBikeRental.Api.Endpoints;
 
 public static class RentalEndpoints
 {
-    private const long MaxDocumentBytes = 20 * 1024 * 1024;
-
     public static IEndpointRouteBuilder MapRentalEndpoints(
         this IEndpointRouteBuilder app,
         bool includeDevelopmentTools)
@@ -98,88 +96,22 @@ public static class RentalEndpoints
         .Produces<RentalDealResponse>()
         .Produces(StatusCodes.Status404NotFound);
 
-        admin.MapPut("/{id:guid}/contract", async (
+        admin.MapPost("/{id:guid}/finish", async (
             Guid id,
-            HttpRequest request,
-            IRentalDealService service,
-            CancellationToken cancellationToken) =>
-        {
-            if (!request.HasFormContentType)
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["file"] = ["A multipart/form-data request is required."]
-                });
-            }
-
-            var form = await request.ReadFormAsync(cancellationToken);
-            var file = form.Files.GetFile("file");
-            var errors = new Dictionary<string, string[]>();
-
-            if (file is null || file.Length == 0)
-            {
-                errors["file"] = ["PDF file is required."];
-            }
-            else if (file.Length > MaxDocumentBytes)
-            {
-                errors["file"] = ["Document must be 20 MB or smaller."];
-            }
-            else if (!string.Equals(
-                file.ContentType,
-                "application/pdf",
-                StringComparison.OrdinalIgnoreCase))
-            {
-                errors["file"] = ["Only PDF documents are supported."];
-            }
-
-            if (errors.Count > 0)
-            {
-                return Results.ValidationProblem(errors);
-            }
-
-            await using var stream = file!.OpenReadStream();
-            await using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer, cancellationToken);
-
-            try
-            {
-                var deal = await service.ReplaceContractAsync(
-                    id,
-                    buffer.ToArray(),
-                    cancellationToken);
-
-                return deal is null ? Results.NotFound() : Results.Ok(RentalDealResponse.FromModel(deal));
-            }
-            catch (RentalDealException exception)
-            {
-                return Error(exception);
-            }
-            catch (ArgumentException exception)
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["file"] = [exception.Message]
-                });
-            }
-        })
-        .WithName("ReplaceRentalDealContract")
-        .DisableAntiforgery()
-        .Accepts<IFormFile>("multipart/form-data")
-        .Produces<RentalDealResponse>()
-        .ProducesValidationProblem()
-        .ProducesProblem(StatusCodes.Status409Conflict)
-        .Produces(StatusCodes.Status404NotFound);
-
-        admin.MapPost("/{id:guid}/submit", async (
-            Guid id,
+            FinishRentalDealRequest request,
             HttpRequest http,
             IRentalDealService service,
             CancellationToken cancellationToken) =>
         {
             try
             {
-                var deal = await service.SubmitContractAsync(
-                    id,
+                var deal = await service.FinishAsync(
+                    new FinishRentalDealCommand(
+                        id,
+                        request.ActualReturnDate,
+                        request.ActualReturnTime,
+                        request.ReturnCondition ?? string.Empty,
+                        request.DamageDescription ?? string.Empty),
                     http.HttpContext.Connection.RemoteIpAddress?.ToString(),
                     http.Headers.UserAgent.ToString(),
                     cancellationToken);
@@ -195,7 +127,7 @@ public static class RentalEndpoints
                 return Results.Problem(exception.Message, statusCode: StatusCodes.Status502BadGateway);
             }
         })
-        .WithName("SubmitRentalDealContract")
+        .WithName("FinishRentalDeal")
         .Produces<RentalDealResponse>()
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status502BadGateway)

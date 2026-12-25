@@ -52,6 +52,9 @@
 - Apply the bike-models migration (adds `bike_models`, assigns each existing bike
   its own folder, makes `bikes.model_id` NOT NULL) to an existing DB:
   `Get-Content -Raw db/migrations/20261223_add_bike_models.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the rental-flow migration (adds `rentals.start_date`/`term_days`, return-act
+  fields and the unique `(rental_id, act_type)` index) to an existing DB:
+  `Get-Content -Raw db/migrations/20261225_rework_rental_flow.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -177,38 +180,53 @@
 - Rental deals live in `Application/Rentals` (`RentalDealService`, `IRentalRepository`,
   `ITBankClient`, `IQrCodeGenerator`, `IContractDocumentGenerator`) and
   `Api/Endpoints/RentalEndpoints.cs`. `POST /api/admin/rental-deals` reserves an
-  `available` bike, creates the draft contract first (FK is `NOT NULL`), then the pending
-  payment and T-Bank `Init`. `refresh`/the background poller use `GetState`; a paid deal
-  keeps the contract in `draft` so an admin can review it (the UI shows «оплачено,
-  ожидает проверки»), replace the PDF via `PUT .../{id}/contract`, and only then send it
-  to Podpislon with `POST .../{id}/submit`. `/api/admin/rental-deals` accepts any admin
-  (main administrator or `manager`); `/api/account/rental-deals` is `customer` and
-  mirrors the link + QR. `cancel` is allowed only before payment: it re-checks `GetState`
-  and returns `409` when the payment is already confirmed (refunds are not implemented).
+  `available` bike, snapshots its price/batteries, renders the framework agreement and
+  handover act, creates both `signable_documents` drafts and submits them to Podpislon.
+  No payment exists yet (`paymentStatus=missing`). `refresh`/the background poller sync
+  signing status; once both documents are signed, the service creates the first daily
+  payment for the initial period (`term_days` days) via T-Bank `Init` with
+  `Recurrent=Y` and `CustomerKey`, so the payment page also binds the card. After a
+  confirmed initial payment the `RebillId` is stored in `payment_methods.token`,
+  linked through `payments.method_id`, and `rentals.next_payment_due` is set to the day
+  after the paid period. When due, the poller charges the same period amount for the
+  next `term_days` via `Init` with `OperationInitiatorType=R` + T-Bank `Charge` and
+  advances `next_payment_due`; a failed renewal is recorded and does not extend the
+  rental. `POST /api/admin/rental-deals/{id}/finish` accepts actual return date/time,
+  return condition and damage description, creates/submits the return act (kind
+  `return_act`), stops recurring payments, marks the rental `finished` and frees the
+  bike. `/api/admin/rental-deals` accepts any admin (main administrator or `manager`);
+  `/api/account/rental-deals` is `customer` and mirrors the payment link + QR and
+  document statuses. `cancel` is allowed only before any succeeded payment: it
+  re-checks `GetState` and returns `409` when a payment is already confirmed (refunds
+  are not implemented).
 - T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
   Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
-  terminal password. `TBank:SandboxEmulator=true` is Development-only and never confirms
-  a payment; it issues a link to the dev payment page `GET /api/dev/payments/{orderId}`
-  (base URL from `TBank:EmulatorPaymentUrlBase`), which confirms via
-  `POST /api/dev/payments/{orderId}/pay`. The dev-only `POST .../{id}/confirm` does the
-  same from the admin UI. Payment status is polled, not webhook-driven.
-- Contract rendering: `ContractDocumentGenerator` fills the embedded
-  `Documents/contract-template.html` with `ContractTokenValues` and converts the result
-  to PDF with headless Chromium through PuppeteerSharp. The browser is auto-detected
-  (Chrome/Edge on Windows, `/usr/bin/chromium` in the production image);
-  `CONTRACT_BROWSER_PATH` or `PUPPETEER_EXECUTABLE_PATH` overrides it. The template is
-  the three-page handover act (act + consent + subscription); `МАРКА` is `bike.name`,
-  `МОДЕЛЬ` is `bike.inventory_no`, `НОМЕР_РАМЫ` is `bike.serial_no`. Battery tokens
-  come from the rental's `rental_batteries` snapshot; `АККУМУЛЯТОРЫ_И_ИХ_СТОИМОСТЬ`
-  lists `compatible_models – value, ...`. Passport data comes from decrypted
-  `user_sensitive.passport_enc` when saved; otherwise placeholders are filled with
-  dashes. Charger name/value come from `bikes.charger` / `bikes.charger_value_kop`.
-  Page 1 valuation lines use `bikes.value_kop` (`{{ВЕЛОСИПЕД_СТОИМОСТЬ}}`) and
-  `bikes.charger_value_kop` (`{{ЗАРЯДКА_СТОИМОСТЬ}}`). Page 3 uses
-  `bikes.loss_penalty_kop` for `МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_ВЕЛО` and the sum of
-  `rental_batteries.loss_penalty_kop` over selected batteries for
-  `МАТ_ОТВЕТСТВЕННОСТЬ_ПОТЕРЯ_АКБ`; only `Rentals:MaterialLiabilityYearKop` stays
-  global. Keep money in kopecks until the display layer.
+  terminal password. `TBank:SandboxEmulator=true` is Development-only: `Init` returns a
+  link to the dev payment page `GET /api/dev/payments/{orderId}` (base URL from
+  `TBank:EmulatorPaymentUrlBase`), which confirms via
+  `POST /api/dev/payments/{orderId}/pay`, and sandbox `Charge` confirms saved cards
+  automatically. The dev-only `POST .../{id}/confirm` emulates confirmation from the
+  admin UI. Payment and signing statuses are polled, not webhook-driven.
+- Contract rendering: `ContractDocumentGenerator` renders the embedded
+  `Documents/framework-contract-template.html`, `handover-act-template.html` and
+  `return-act-template.html` with `ContractTokenValues` and converts each result to PDF
+  with headless Chrome through PuppeteerSharp. The browser is auto-detected (Chrome/Edge
+  on Windows, `/usr/bin/google-chrome` in the production image);
+  `CONTRACT_BROWSER_PATH` or `PUPPETEER_EXECUTABLE_PATH` overrides it. The framework
+  agreement and handover act include `МАРКА`/`МОДЕЛЬ`/`НОМЕР_РАМЫ`-style bike details
+  (`bike.name`, `bike.inventory_no`, `bike.serial_no`), passport data from decrypted
+  `user_sensitive.passport_enc` (dashes when absent), charger fields and the
+  `rental_batteries` snapshot. The return act fills actual return date/time, return
+  condition and damage description from `rental_acts`; the date/time tokens stay on one
+  line in the SVG/HTML layout. Bike/battery values and loss penalties still come from
+  `bikes.value_kop`, `bikes.charger_value_kop`, `bikes.loss_penalty_kop` and
+  `rental_batteries.loss_penalty_kop`; only `Rentals:MaterialLiabilityYearKop` stays
+  global. Keep money in kopecks until the display layer. Rental calendar dates
+  (`start_date`, contract date, renewal/return date checks) use the business timezone
+  offset from `Rentals:TimeZoneOffsetMinutes` (default `180`, Moscow time), not the UTC
+  date, so late-evening admin actions do not shift to the previous day. The production
+  image also trusts the Russian Trusted Root CA (`backend/certs/russian_trusted_root_ca.crt`)
+  so calls to `securepay.tinkoff.ru` work.
 - Batteries live in `Application/Batteries` (`BatteryService`, `IBatteryRepository`)
   and `Api/Endpoints/BatteryEndpoints.cs`: any admin reads `GET /api/admin/batteries`,
   while POST/PUT/DELETE require `super_admin`; a battery with rental history cannot be
@@ -260,7 +278,10 @@
 - Rental deals are rendered by `src/features/rentals/AdminRentalDealsSection.tsx`
   (available to every admin, including `manager`) and `AccountRentalsSection.tsx` in the
   customer account. Both use `src/api/rentals.ts` and `RentalDeal` from
-  `src/types/rental.ts`; the shared payment link + QR block is `RentalPaymentPanel.tsx`.
+  `src/types/rental.ts`; the shared payment/signing/renewal block is
+  `RentalPaymentPanel.tsx`. The admin list shows framework/handover/return document
+  buttons and a «Закончить аренду» form that posts actual return date/time, condition
+  and damage description to `POST /api/admin/rental-deals/{id}/finish`.
 
 ## Database invariants worth remembering
 
@@ -292,14 +313,22 @@
   0 and must be non-negative; zero renders as `—`.
 - One active rental per bike is enforced by `uq_active_rental_bike`.
 - `rentals.contract_document_id` is `NOT NULL`: create the `signable_documents` row first.
+  `rentals.start_date` is the first period start and `rentals.term_days` (1..365) is the
+  renewal term; `rentals.next_payment_due` is the start of the next unpaid period and is
+  NULL until the initial payment succeeds (or after finish/cancel).
+- `rental_acts` has one row per `(rental_id, act_type)` (`handover`, `return`); the return
+  row stores `actual_return_date`, `actual_return_time`, `return_condition`,
+  `damage_description` and the `document_id` of the generated return act.
 - `payments.rental_id` and `payments.user_id` are `NOT NULL`; create the rental before the
   payment. `payments.payment_url` stores the acquiring link, `paid_at` the confirmation
   time. `payments.kind` only allows `daily`, `deposit_hold`, `deposit_release`, `refund`,
-  `penalty`; the first deal payment is `daily` for `daily_price_kop × days`.
+  `penalty`; each deal/renewal period payment is `daily` for
+  `(daily_price_kop + Σ battery daily_price_kop) × term_days`.
   Rental duration is specified in days (1..365) and the contract rate token uses the
-  full daily price.
-- Bikes are reserved by setting `bikes.status='rented'`; cancel/failed payment returns
-  them to `available` and sets `ended_at` on the rental.
+  full daily price. `payment_methods.token` stores the T-Bank `RebillId` (never a card
+  number); `payments.method_id` links a payment to that saved method.
+- Bikes are reserved by setting `bikes.status='rented'`; cancel, initial-payment failure
+  or finish returns them to `available` and sets `ended_at` on the rental/finish.
 - `signable_documents.file_key`/`content_hash` become immutable after `draft`;
   `document_signatures` and `signing_events` are append-only triggers.
 - `admin_accounts.login` is stored lowercase and unique; `password_hash` is PBKDF2.
