@@ -6,7 +6,7 @@ namespace EBikeRental.Application.Auth;
 public interface IAuthRepository
 {
     Task<User?> FindUserByPhoneAsync(string phone, CancellationToken cancellationToken = default);
-    Task<User?> FindUserByEmailAsync(string email, CancellationToken cancellationToken = default);
+    Task<User?> FindUserByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<AdminAccount?> FindAdminByLoginAsync(string login, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AdminAccount>> GetAdminsAsync(CancellationToken cancellationToken = default);
     Task<PhoneCallVerification?> GetPhoneCallVerificationAsync(

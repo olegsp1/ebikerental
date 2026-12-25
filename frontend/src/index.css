@@ -2070,3 +2070,44 @@ textarea {
     width: 100%;
   }
 }
+
+.payment-receipt-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-right: auto;
+}
+
+.payment-receipt-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+}
+
+.payment-receipt-form input[type='file'] {
+  max-width: 280px;
+}
+
+.payment-row-notice {
+  margin: 0;
+}
+
+.profile-email-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.profile-email-form .button {
+  justify-self: start;
+  min-height: 2.4rem;
+  padding: 0.55rem 0.95rem;
+}
+
+.profile-email-form .error,
+.profile-email-form .success {
+  margin: 0;
+}

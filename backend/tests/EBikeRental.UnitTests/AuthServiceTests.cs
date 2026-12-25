@@ -118,7 +118,7 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task PhoneAuth_Registration_RejectsInvalidAndDuplicateEmail()
+    public async Task PhoneAuth_Registration_RejectsInvalidEmailAndAllowsSharedEmail()
     {
         var repository = new FakeAuthRepository();
         repository.Users.Add(new User
@@ -150,14 +150,19 @@ public sealed class AuthServiceTests
             service.RegisterAsync("reg:+79000000000", validProfile));
         Assert.Equal("invalid_email", invalid.Code);
 
-        var duplicate = await Assert.ThrowsAsync<AuthException>(() =>
-            service.RegisterAsync(
-                "reg:+79000000000",
-                validProfile with { Email = "TAKEN@example.com" }));
-        Assert.Equal("email_taken", duplicate.Code);
-        Assert.Equal(409, duplicate.StatusCode);
-        Assert.Single(repository.Users);
-        Assert.Empty(repository.Acceptances);
+        var shared = await service.RegisterAsync(
+            "reg:+79000000000",
+            validProfile with { Email = "TAKEN@example.com" });
+        Assert.Equal("customer-token", shared.AccessToken);
+        Assert.Equal(2, repository.Users.Count);
+        var registered = Assert.Single(
+            repository.Users,
+            user => user.Phone == "+79000000000");
+        Assert.Equal("taken@example.com", registered.Email);
+        Assert.Equal(2, repository.Acceptances.Count);
+        Assert.All(
+            repository.Acceptances,
+            acceptance => Assert.Equal(registered.Id, acceptance.UserId));
     }
 
     [Fact]
@@ -335,6 +340,81 @@ public sealed class AuthServiceTests
         Assert.Single(repository.Admins);
     }
 
+    [Fact]
+    public async Task UpdateEmail_NormalizesAndPersistsNewEmail()
+    {
+        var repository = new FakeAuthRepository();
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Phone = "+79000000000",
+            Email = "old@example.com",
+            LastName = "Иванов",
+            FirstName = "Пётр",
+            BirthDate = new DateOnly(1990, 5, 12),
+            Status = UserStatus.Active
+        };
+        repository.Users.Add(user);
+        var service = new PhoneAuthService(
+            repository,
+            new FakeTokenIssuer(),
+            new FakeCallVerifier(),
+            new PhoneAuthOptions(),
+            TimeProvider.System);
+
+        var saved = await service.UpdateEmailAsync(
+            user.Id,
+            "  New.Address@Example.COM ");
+
+        Assert.Equal("new.address@example.com", saved);
+        Assert.Equal("new.address@example.com", user.Email);
+        Assert.NotEqual(default, user.UpdatedAt);
+    }
+
+    [Fact]
+    public async Task UpdateEmail_RejectsInvalidEmailAndAllowsSharedEmail()
+    {
+        var repository = new FakeAuthRepository();
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Phone = "+79000000000",
+            Email = "old@example.com",
+            LastName = "Иванов",
+            FirstName = "Пётр",
+            BirthDate = new DateOnly(1990, 5, 12),
+            Status = UserStatus.Active
+        };
+        var other = new User
+        {
+            Id = Guid.NewGuid(),
+            Phone = "+79001111111",
+            Email = "taken@example.com",
+            LastName = "Петров",
+            FirstName = "Иван",
+            BirthDate = new DateOnly(1985, 1, 1),
+            Status = UserStatus.Active
+        };
+        repository.Users.Add(user);
+        repository.Users.Add(other);
+        var service = new PhoneAuthService(
+            repository,
+            new FakeTokenIssuer(),
+            new FakeCallVerifier(),
+            new PhoneAuthOptions(),
+            TimeProvider.System);
+
+        var invalid = await Assert.ThrowsAsync<AuthException>(() =>
+            service.UpdateEmailAsync(user.Id, "not-an-email"));
+        Assert.Equal("invalid_email", invalid.Code);
+        Assert.Equal("old@example.com", user.Email);
+
+        var saved = await service.UpdateEmailAsync(user.Id, "TAKEN@example.com");
+        Assert.Equal("taken@example.com", saved);
+        Assert.Equal("taken@example.com", user.Email);
+        Assert.Equal("taken@example.com", other.Email);
+    }
+
     private sealed class FakeCallVerifier : IPhoneCallVerifier
     {
         public string? LastPhone { get; private set; }
@@ -408,10 +488,10 @@ public sealed class AuthServiceTests
             CancellationToken cancellationToken = default)
             => Task.FromResult(Users.FirstOrDefault(x => x.Phone == phone));
 
-        public Task<User?> FindUserByEmailAsync(
-            string email,
+        public Task<User?> FindUserByIdAsync(
+            Guid id,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(Users.FirstOrDefault(x => x.Email == email));
+            => Task.FromResult(Users.FirstOrDefault(x => x.Id == id));
 
         public Task<AdminAccount?> FindAdminByLoginAsync(
             string login,

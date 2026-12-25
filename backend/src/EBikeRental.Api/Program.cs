@@ -7,10 +7,12 @@ using EBikeRental.Application.Bikes;
 using EBikeRental.Application.BikeRequests;
 using EBikeRental.Application.Documents;
 using EBikeRental.Application.Passports;
+using EBikeRental.Application.Payments;
 using EBikeRental.Application.Rentals;
 using EBikeRental.Application.Shop;
 using EBikeRental.Infrastructure;
 using EBikeRental.Infrastructure.Configuration;
+using EBikeRental.Infrastructure.Mail;
 using EBikeRental.Infrastructure.Payments;
 using EBikeRental.Infrastructure.SmsRu;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -48,6 +50,7 @@ builder.Services.AddScoped<AdminAuthService>();
 builder.Services.AddScoped<IDocumentSigningService, DocumentSigningService>();
 builder.Services.AddScoped<IPassportDataService, PassportDataService>();
 builder.Services.AddScoped<IRentalDealService, RentalDealService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 var shopOptions = builder.Configuration
     .GetSection(ShopOptions.SectionName)
@@ -177,6 +180,14 @@ if (app.Environment.IsDevelopment())
             : string.IsNullOrWhiteSpace(smsRuOptions.ApiId)
                 ? "not configured"
                 : "configured");
+
+    var smtpOptions = builder.Configuration
+        .GetSection(SmtpOptions.SectionName)
+        .Get<SmtpOptions>() ?? new SmtpOptions();
+
+    app.Logger.LogInformation(
+        "Receipt email delivery (SMTP) is {Status}.",
+        smtpOptions.IsConfigured ? "configured" : "not configured");
 }
 
 app.UseExceptionHandler();
@@ -194,6 +205,7 @@ app.MapAdminManagementEndpoints();
 app.MapDocumentEndpoints();
 app.MapPassportEndpoints();
 app.MapRentalEndpoints(app.Environment.IsDevelopment());
+app.MapPaymentEndpoints();
 app.MapBikeRequestEndpoints();
 
 if (app.Environment.IsDevelopment())

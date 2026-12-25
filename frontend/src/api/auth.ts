@@ -19,4 +19,6 @@ export const authApi = {
   adminLogin: (login: string, password: string) =>
     api.post<AuthSession>('/auth/admin/login', { login, password }),
   me: () => api.get<AuthMe>('/auth/me'),
+  updateEmail: (email: string) =>
+    api.put<AuthMe>('/auth/me/email', { email }),
 }

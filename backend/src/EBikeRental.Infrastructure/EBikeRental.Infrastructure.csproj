@@ -14,6 +14,7 @@
   <ItemGroup>
     <!-- Pinned above the transitive Npgsql version to avoid the vulnerable
          Microsoft.Bcl.Cryptography 10.0.2 (CVE-2026-128145). -->
+    <PackageReference Include="MailKit" Version="5.2.0" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />

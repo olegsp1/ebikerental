@@ -14,6 +14,7 @@ export interface AuthMe {
   role: AuthRole
   displayName: string
   phone: string | null
+  email: string | null
   login: string | null
   adminRole?: AdminRole | null
 }

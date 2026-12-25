@@ -46,8 +46,8 @@ COPY --from=build --chown=app:app /app/publish ./
 
 # Uploaded photos and documents live outside PostgreSQL. The .keep files make
 # Docker initialise the named volumes with the app user's ownership.
-RUN mkdir -p /app/uploads/bikes /app/uploads/documents \
-    && touch /app/uploads/bikes/.keep /app/uploads/documents/.keep \
+RUN mkdir -p /app/uploads/bikes /app/uploads/documents /app/uploads/receipts \
+    && touch /app/uploads/bikes/.keep /app/uploads/documents/.keep /app/uploads/receipts/.keep \
     && chown -R app:app /app/uploads
 
 USER app

@@ -4,6 +4,7 @@ using EBikeRental.Application.Passports;
 using EBikeRental.Application.Rentals;
 using EBikeRental.Infrastructure.Auth;
 using EBikeRental.Infrastructure.Documents;
+using EBikeRental.Infrastructure.Mail;
 using EBikeRental.Infrastructure.Passports;
 using EBikeRental.Infrastructure.Payments;
 using EBikeRental.Infrastructure.Persistence;
@@ -50,6 +51,12 @@ public static class DependencyInjection
             documentRoot = Path.Combine(Directory.GetCurrentDirectory(), "uploads", "documents");
         }
 
+        var receiptRoot = configuration["Storage:Receipts:RootPath"];
+        if (string.IsNullOrWhiteSpace(receiptRoot))
+        {
+            receiptRoot = Path.Combine(Directory.GetCurrentDirectory(), "uploads", "receipts");
+        }
+
         var podpislonOptions = configuration
             .GetSection(PodpislonOptions.SectionName)
             .Get<PodpislonOptions>() ?? new PodpislonOptions();
@@ -61,6 +68,10 @@ public static class DependencyInjection
         var rentalsOptions = configuration
             .GetSection(RentalsOptions.SectionName)
             .Get<RentalsOptions>() ?? new RentalsOptions();
+
+        var smtpOptions = configuration
+            .GetSection(SmtpOptions.SectionName)
+            .Get<SmtpOptions>() ?? new SmtpOptions();
 
         var smsRuOptions = configuration
             .GetSection(SmsRuOptions.SectionName)
@@ -83,8 +94,12 @@ public static class DependencyInjection
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IPassportRepository, PassportRepository>();
         services.AddScoped<IRentalRepository, RentalRepository>();
+        services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddSingleton<IPhotoStorage>(new LocalPhotoStorage(photoRoot));
         services.AddSingleton<IDocumentStorage>(new LocalDocumentStorage(documentRoot));
+        services.AddSingleton<IReceiptStorage>(new LocalReceiptStorage(receiptRoot));
+        services.AddSingleton(smtpOptions);
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddSingleton(podpislonOptions);
         services.AddHttpClient<IPodpislonClient, PodpislonClient>(client =>
         {

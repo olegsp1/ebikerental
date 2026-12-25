@@ -72,10 +72,13 @@ public sealed record AuthSessionResponse(
 
 public sealed record AuthErrorResponse(string Error, string Message);
 
+public sealed record UpdateEmailRequest(string? Email);
+
 public sealed record MeResponse(
     string Id,
     string Role,
     string DisplayName,
     string? Phone,
+    string? Email,
     string? Login,
     string? AdminRole);

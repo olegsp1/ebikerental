@@ -22,9 +22,14 @@ export function AdminPage() {
               ' Управление велосипедами и администраторами доступно главному администратору.'}
           </p>
         </div>
-        <Link className="button button--ghost" to="/admin/bikes">
-          Велосипеды в системе
-        </Link>
+        <div className="actions">
+          <Link className="button button--ghost" to="/admin/payments">
+            Оплаты и чеки
+          </Link>
+          <Link className="button button--ghost" to="/admin/bikes">
+            Велосипеды в системе
+          </Link>
+        </div>
       </div>
 
       <AdminBikeRequestsSection />

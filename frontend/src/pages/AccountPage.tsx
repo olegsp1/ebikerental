@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { authApi } from '../api/auth'
+import { ProfileEmailForm } from '../features/auth/ProfileEmailForm'
 import { useAuth } from '../features/auth/authContext'
 import { AccountRentalsSection } from '../features/rentals/AccountRentalsSection'
 
@@ -21,7 +22,15 @@ export function AccountPage() {
           <p>
             Телефон: <strong>{me?.phone ?? 'загрузка…'}</strong>
           </p>
+          <p>
+            Email: <strong>{me?.email ?? 'не указан'}</strong>
+          </p>
           <p className="muted">Роль: клиент</p>
+          {me ? (
+            <ProfileEmailForm currentEmail={me.email} />
+          ) : (
+            <p className="muted">Загрузка настроек профиля…</p>
+          )}
         </article>
         <article className="panel">
           <h2>Документы</h2>

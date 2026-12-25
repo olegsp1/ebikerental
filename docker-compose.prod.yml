@@ -56,9 +56,11 @@ services:
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-ebikerental};Username=${POSTGRES_USER:-ebikerental};Password=${POSTGRES_PASSWORD}"
       Storage__Photos__RootPath: /app/uploads/bikes
       Storage__Documents__RootPath: /app/uploads/documents
+      Storage__Receipts__RootPath: /app/uploads/receipts
     volumes:
       - photos:/app/uploads/bikes
       - documents:/app/uploads/documents
+      - receipts:/app/uploads/receipts
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
       interval: 15s
@@ -99,5 +101,6 @@ volumes:
   postgres_data:
   photos:
   documents:
+  receipts:
   caddy_data:
   caddy_config:

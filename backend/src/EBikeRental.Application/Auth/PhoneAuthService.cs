@@ -189,14 +189,6 @@ public sealed class PhoneAuthService(
             return tokenIssuer.IssueCustomerToken(existing);
         }
 
-        if (await repository.FindUserByEmailAsync(email, cancellationToken) is not null)
-        {
-            throw new AuthException(
-                "email_taken",
-                "Пользователь с такой почтой уже зарегистрирован.",
-                409);
-        }
-
         var user = new User
         {
             Id = Guid.NewGuid(),
@@ -225,6 +217,32 @@ public sealed class PhoneAuthService(
         await repository.SaveChangesAsync(cancellationToken);
 
         return tokenIssuer.IssueCustomerToken(user);
+    }
+
+    public async Task<string> UpdateEmailAsync(
+        Guid userId,
+        string? emailValue,
+        CancellationToken cancellationToken = default)
+    {
+        var email = emailValue?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (email.Length == 0 || email.Length > 255 || !IsValidEmail(email))
+        {
+            throw new AuthException("invalid_email", "Укажите корректный адрес электронной почты.");
+        }
+
+        var user = await repository.FindUserByIdAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            throw new AuthException("user_not_found", "Профиль не найден.", 404);
+        }
+
+        EnsureCustomerIsActive(user);
+
+        user.Email = email;
+        user.UpdatedAt = timeProvider.GetUtcNow();
+        await repository.SaveChangesAsync(cancellationToken);
+
+        return email;
     }
 
     private async Task AddRegistrationAcceptanceAsync(

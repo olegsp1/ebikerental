@@ -120,23 +120,84 @@ public static class AuthEndpoints
         .Produces<AuthSessionResponse>()
         .Produces<AuthErrorResponse>(StatusCodes.Status401Unauthorized);
 
-        group.MapGet("/me", (ClaimsPrincipal principal) =>
+        group.MapGet("/me", async (
+            ClaimsPrincipal principal,
+            IAuthRepository repository,
+            CancellationToken cancellationToken) =>
         {
-            return Results.Ok(new MeResponse(
-                principal.FindFirstValue("sub") ?? string.Empty,
-                principal.FindFirstValue("role") ?? string.Empty,
-                principal.FindFirstValue("display_name") ?? string.Empty,
-                principal.FindFirstValue("phone"),
-                principal.FindFirstValue("login"),
-                principal.FindFirstValue("admin_role")));
+            var email = await FindCurrentUserEmailAsync(
+                principal,
+                repository,
+                cancellationToken);
+
+            return Results.Ok(CreateMeResponse(principal, email));
         })
         .WithName("GetCurrentUser")
         .RequireAuthorization()
         .Produces<MeResponse>()
         .Produces(StatusCodes.Status401Unauthorized);
 
+        group.MapPut("/me/email", async (
+            UpdateEmailRequest request,
+            ClaimsPrincipal principal,
+            PhoneAuthService service,
+            CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId))
+            {
+                return Results.Unauthorized();
+            }
+
+            try
+            {
+                var email = await service.UpdateEmailAsync(
+                    userId,
+                    request.Email,
+                    cancellationToken);
+
+                return Results.Ok(CreateMeResponse(principal, email));
+            }
+            catch (AuthException exception)
+            {
+                return Error(exception);
+            }
+        })
+        .WithName("UpdateCurrentUserEmail")
+        .RequireAuthorization("customer")
+        .Produces<MeResponse>()
+        .Produces<AuthErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<AuthErrorResponse>(StatusCodes.Status409Conflict);
+
         return app;
     }
+
+    private static async Task<string?> FindCurrentUserEmailAsync(
+        ClaimsPrincipal principal,
+        IAuthRepository repository,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(
+                principal.FindFirstValue("role"),
+                "customer",
+                StringComparison.Ordinal)
+            || !Guid.TryParse(principal.FindFirstValue("sub"), out var userId))
+        {
+            return null;
+        }
+
+        var user = await repository.FindUserByIdAsync(userId, cancellationToken);
+        return user?.Email;
+    }
+
+    private static MeResponse CreateMeResponse(ClaimsPrincipal principal, string? email)
+        => new(
+            principal.FindFirstValue("sub") ?? string.Empty,
+            principal.FindFirstValue("role") ?? string.Empty,
+            principal.FindFirstValue("display_name") ?? string.Empty,
+            principal.FindFirstValue("phone"),
+            email,
+            principal.FindFirstValue("login"),
+            principal.FindFirstValue("admin_role"));
 
     private static IResult Error(AuthException exception)
         => Results.Json(

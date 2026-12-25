@@ -12,12 +12,10 @@ public sealed class AuthRepository(AppDbContext db) : IAuthRepository
         CancellationToken cancellationToken = default)
         => db.Users.FirstOrDefaultAsync(x => x.Phone == phone, cancellationToken);
 
-    public Task<User?> FindUserByEmailAsync(
-        string email,
+    public Task<User?> FindUserByIdAsync(
+        Guid id,
         CancellationToken cancellationToken = default)
-        => db.Users.FirstOrDefaultAsync(
-            x => x.Email != null && x.Email.ToLower() == email,
-            cancellationToken);
+        => db.Users.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
     public Task<AdminAccount?> FindAdminByLoginAsync(
         string login,

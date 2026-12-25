@@ -55,6 +55,9 @@
 - Apply the rental-flow migration (adds `rentals.start_date`/`term_days`, return-act
   fields and the unique `(rental_id, act_type)` index) to an existing DB:
   `Get-Content -Raw db/migrations/20261225_rework_rental_flow.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the shared-email migration (drops the unique constraint/index on
+  `users.email`) to an existing DB:
+  `Get-Content -Raw db/migrations/20261225_allow_duplicate_user_emails.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -73,8 +76,8 @@
   serve the SPA and proxy `/api` and `/health` to the API. The compose project is
   `ebikerental-prod`, so its networks/volumes never collide with the dev stack. Only the
   web ports (80/443) are published; PostgreSQL and the API stay on the internal network,
-  uploads live in the `photos`/`documents` named volumes, and `bd.sql` runs only on a
-  fresh postgres volume. `APP_ADDRESS` is the Caddy site address: `:80` serves plain
+  uploads live in the `photos`/`documents`/`receipts` named volumes, and `bd.sql` runs
+  only on a fresh postgres volume. `APP_ADDRESS` is the Caddy site address: `:80` serves plain
   HTTP, a domain turns on automatic HTTPS (certificates live in `caddy_data`).
   `Auth__BootstrapAdmin__Password` must contain a digit, otherwise the API crash-loops
   at startup.
@@ -124,11 +127,14 @@
   startup from `Auth:BootstrapAdmin` (opt-in, never overwrites).
   Admin login is the standalone `/admin/login` frontend route, intentionally unlinked
   from navigation. Registration tokens have `token_use=phone_registration` and must
-  never be accepted as access tokens. Customer registration requires a valid unique
-  email and both mandatory consents (privacy policy and personal-data processing);
+  never be accepted as access tokens. Customer registration requires a valid
+  email (multiple users may share one email; only phone stays unique) and both
+  mandatory consents (privacy policy and personal-data processing);
   the API rejects missing consents and records `user_acceptances` for
   `privacy_policy` and `pd_consent`. Consent PDFs are served from
-  `frontend/public/docs/`.
+  `frontend/public/docs/`. Customers can change their own email in the profile
+  settings on `/account`; the API validates and normalizes it (`PUT /api/auth/me/email`,
+  customer role only) and returns `email` from `GET /api/auth/me`.
 - Phone ownership is verified by a call from the customer's own number through sms.ru
   callcheck: `IPhoneCallVerifier` in Application is the boundary, `SmsRuCallClient` in
   Infrastructure calls `callcheck/add` and `callcheck/status`, and `SmsRuOptions` holds
@@ -271,6 +277,21 @@
   are `available`, `rented` and `service`; bikes with
   rental history cannot be deleted (409). The link to this page is in `AdminPage.tsx`; the main admin page
   itself no longer embeds the bike form/list.
+- Manual payment receipts live in `Application/Payments` (`PaymentService`,
+  `IPaymentRepository`, `IReceiptStorage`) and `Api/Endpoints/PaymentEndpoints.cs`.
+  `GET /api/admin/payments` lists every payment with exact timestamps, renter and
+  bike/battery data, payment type (`rental` for the first period, `renewal` for
+  subsequent periods) and receipt presence. `POST /api/admin/payments/{id}/receipt`
+  uploads a PDF/image receipt (20 MB max), stored as a file key in
+  `payments.receipt_url` under `Storage:Receipts:RootPath`; `GET .../receipt`
+  downloads it; `POST .../send-receipt` emails it to the customer's email through
+  `IEmailSender` / `SmtpEmailSender` (`Smtp:Host`, `Smtp:Port`, `Smtp:UseSsl`,
+  `Smtp:Username`, `Smtp:Password`, `Smtp:FromEmail`, `Smtp:FromName`). Mail is sent
+  with MailKit: `Port=465` + `UseSsl=true` uses implicit TLS (`SslOnConnect`), other
+  ports with `UseSsl=true` use STARTTLS. `Smtp:CheckCertificateRevocation` defaults to
+  `false` because online CRL/OCSP endpoints are often unreachable; certificate chain
+  and hostname validation remain enabled. All `/api/admin/payments` endpoints accept
+  any admin.
 - Admin document signing is rendered by `src/features/documents/AdminDocumentsSection.tsx`
   inside the admin page. It searches existing users, uploads a PDF, sends it to Podpislon,
   refreshes the status, and downloads original/signed files through authenticated blob
@@ -282,6 +303,11 @@
   A `customer` submits via `src/api/bikeRequests.ts`; unauthenticated visitors go to
   `/login?returnTo=/bikes/:id`, and admins do not see the button. The admin page embeds
   `AdminBikeRequestsSection.tsx` showing all requests.
+- Every payment is shown on the separate `/admin/payments` page
+  (`src/pages/AdminPaymentsPage.tsx` + `src/features/payments/AdminPaymentsSection.tsx`,
+  linked from `AdminPage.tsx`). Each row shows the exact Moscow time, renter data,
+  rented bike/batteries, payment type (`Аренда` / `Продление`), amount, receipt upload
+  (PDF or image), receipt opening and the SMTP send button.
 - Rental deals are rendered by `src/features/rentals/AdminRentalDealsSection.tsx`
   (available to every admin, including `manager`) and `AccountRentalsSection.tsx` in the
   customer account. Both use `src/api/rentals.ts` and `RentalDeal` from

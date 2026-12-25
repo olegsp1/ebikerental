@@ -6,6 +6,7 @@ import { AdminBikesPage } from '../pages/AdminBikesPage'
 import { AdminHiddenDocumentsPage } from '../pages/AdminHiddenDocumentsPage'
 import { AdminLoginPage } from '../pages/AdminLoginPage'
 import { AdminPage } from '../pages/AdminPage'
+import { AdminPaymentsPage } from '../pages/AdminPaymentsPage'
 import { BikeDetailPage } from '../pages/BikeDetailPage'
 import { HomePage } from '../pages/HomePage'
 import { LoginPage } from '../pages/LoginPage'
@@ -44,6 +45,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth role="admin" loginPath="/admin/login">
             <AdminBikesPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'admin/payments',
+        element: (
+          <RequireAuth role="admin" loginPath="/admin/login">
+            <AdminPaymentsPage />
           </RequireAuth>
         ),
       },

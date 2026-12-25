@@ -30,6 +30,5 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.DeletedAt).HasColumnName("deleted_at");
 
         builder.HasIndex(x => x.Phone).IsUnique();
-        builder.HasIndex(x => x.Email).IsUnique();
     }
 }
