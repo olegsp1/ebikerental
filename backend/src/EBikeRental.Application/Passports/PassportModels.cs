@@ -15,6 +15,7 @@ public sealed record PassportDataInput(
     string? IssuedBy,
     DateOnly? IssueDate,
     string? DepartmentCode,
+    DateOnly? BirthDate,
     string? RegistrationAddress = null,
     string? ActualAddress = null);
 
@@ -22,6 +23,7 @@ public sealed record PassportProfile(
     Guid UserId,
     string Phone,
     string FullName,
+    DateOnly? BirthDate,
     string? Email,
     PassportData? Passport);
 

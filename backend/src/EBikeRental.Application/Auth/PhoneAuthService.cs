@@ -175,13 +175,6 @@ public sealed class PhoneAuthService(
             throw new AuthException("invalid_profile", "Фамилия и имя не длиннее 100 символов.");
         }
 
-        var now = timeProvider.GetUtcNow();
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
-        if (profile.BirthDate < new DateOnly(1900, 1, 1) || profile.BirthDate > today)
-        {
-            throw new AuthException("invalid_birth_date", "Укажите корректную дату рождения.");
-        }
-
         var existing = await repository.FindUserByPhoneAsync(phone, cancellationToken);
         if (existing is not null)
         {
@@ -189,6 +182,7 @@ public sealed class PhoneAuthService(
             return tokenIssuer.IssueCustomerToken(existing);
         }
 
+        var now = timeProvider.GetUtcNow();
         var user = new User
         {
             Id = Guid.NewGuid(),
@@ -197,7 +191,6 @@ public sealed class PhoneAuthService(
             LastName = lastName,
             FirstName = firstName,
             MiddleName = middleName,
-            BirthDate = profile.BirthDate,
             Status = UserStatus.Active,
             CreatedAt = now,
             UpdatedAt = now

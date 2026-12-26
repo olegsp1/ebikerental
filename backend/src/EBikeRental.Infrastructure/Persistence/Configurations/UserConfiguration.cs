@@ -19,7 +19,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.LastName).HasColumnName("last_name").HasMaxLength(100).IsRequired();
         builder.Property(x => x.FirstName).HasColumnName("first_name").HasMaxLength(100).IsRequired();
         builder.Property(x => x.MiddleName).HasColumnName("middle_name").HasMaxLength(100);
-        builder.Property(x => x.BirthDate).HasColumnName("birth_date").IsRequired();
+        builder.Property(x => x.BirthDate).HasColumnName("birth_date");
         builder.Property(x => x.Status)
             .HasColumnName("status")
             .HasMaxLength(20)

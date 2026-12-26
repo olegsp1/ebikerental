@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Claims;
 using EBikeRental.Api.Contracts;
 using EBikeRental.Application.Auth;
@@ -64,14 +63,6 @@ public static class AuthEndpoints
             PhoneAuthService service,
             CancellationToken cancellationToken) =>
         {
-            if (!TryParseBirthDate(request.BirthDate, out var birthDate))
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["birthDate"] = ["Укажите корректную дату рождения."]
-                });
-            }
-
             try
             {
                 var session = await service.RegisterAsync(
@@ -80,7 +71,6 @@ public static class AuthEndpoints
                         request.LastName ?? string.Empty,
                         request.FirstName ?? string.Empty,
                         request.MiddleName,
-                        birthDate,
                         request.Email,
                         request.PrivacyPolicyAccepted,
                         request.PersonalDataConsentAccepted),
@@ -203,20 +193,4 @@ public static class AuthEndpoints
         => Results.Json(
             new AuthErrorResponse(exception.Code, exception.Message),
             statusCode: exception.StatusCode);
-
-    /// <summary>
-    /// The UI always sends <c>yyyy-MM-dd</c>. Parsing the string here keeps an empty
-    /// value a validation error instead of a JSON binding failure (HTTP 500).
-    /// </summary>
-    private static bool TryParseBirthDate(string? value, out DateOnly birthDate)
-    {
-        birthDate = default;
-        return !string.IsNullOrWhiteSpace(value)
-            && DateOnly.TryParseExact(
-                value.Trim(),
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out birthDate);
-    }
 }

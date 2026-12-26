@@ -1,46 +1,80 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../features/auth/authContext'
-import { AdminBikeRequestsSection } from '../features/bikeRequests/AdminBikeRequestsSection'
-import { AdminAdminsSection } from '../features/documents/AdminAdminsSection'
-import { AdminDocumentsSection } from '../features/documents/AdminDocumentsSection'
-import { AdminPassportSection } from '../features/passport/AdminPassportSection'
-import { AdminRentalDealsSection } from '../features/rentals/AdminRentalDealsSection'
+
+const adminPanels = [
+  {
+    to: '/admin/payments',
+    title: 'Оплаты и чеки',
+    description:
+      'Все платежи по арендам, загрузка чеков и отправка их клиентам на email.',
+  },
+  {
+    to: '/admin/bikes',
+    title: 'Велосипеды в системе',
+    description:
+      'Папки моделей, карточки велосипедов, статусы, аккумуляторы и история аренд.',
+  },
+  {
+    to: '/admin/bike-requests',
+    title: 'Заявки на велосипеды',
+    description: 'Заявки клиентов со страниц велосипедов и их удаление.',
+  },
+  {
+    to: '/admin/rentals',
+    title: 'Сделки аренды',
+    description:
+      'Оформление аренды, договоры и акты, оплата, продление и возврат имущества.',
+  },
+  {
+    to: '/admin/passport',
+    title: 'Персональные данные',
+    description:
+      'Дата рождения и паспортные данные клиента в зашифрованном виде.',
+  },
+  {
+    to: '/admin/documents',
+    title: 'Электронные документы',
+    description:
+      'Отправка PDF на подпись через Подпислон и список отправленных документов.',
+  },
+  {
+    to: '/admin/admins',
+    title: 'Администраторы',
+    description: 'Список администраторов и создание менеджеров.',
+    superAdminOnly: true,
+  },
+]
 
 export function AdminPage() {
   const { isSuperAdmin } = useAuth()
+  const panels = adminPanels.filter(
+    (panel) => !panel.superAdminOnly || isSuperAdmin,
+  )
 
   return (
     <section className="admin-layout">
       <div className="page-heading">
         <div>
           <p className="eyebrow">Администрирование</p>
-          <h1>Аренда и документы</h1>
+          <h1>Админка</h1>
           <p className="muted">
-            Смотрите заявки клиентов, оформляйте сделки аренды, проверяйте договоры
-            и отправляйте их на подпись.
+            Выберите раздел для работы. Те же пункты доступны в выпадающем меню при
+            наведении на «Админка» в верхней навигации.
             {!isSuperAdmin &&
-              ' Управление велосипедами и администраторами доступно главному администратору.'}
+              ' Управление администраторами доступно только главному администратору.'}
           </p>
-        </div>
-        <div className="actions">
-          <Link className="button button--ghost" to="/admin/payments">
-            Оплаты и чеки
-          </Link>
-          <Link className="button button--ghost" to="/admin/bikes">
-            Велосипеды в системе
-          </Link>
         </div>
       </div>
 
-      <AdminBikeRequestsSection />
-
-      <AdminRentalDealsSection />
-
-      <AdminPassportSection />
-
-      <AdminDocumentsSection />
-
-      {isSuperAdmin && <AdminAdminsSection />}
+      <div className="admin-panel-grid">
+        {panels.map((panel) => (
+          <Link key={panel.to} to={panel.to} className="admin-panel-card panel">
+            <h2>{panel.title}</h2>
+            <p className="muted">{panel.description}</p>
+            <span className="admin-panel-card__link">Открыть раздел →</span>
+          </Link>
+        ))}
+      </div>
     </section>
   )
 }

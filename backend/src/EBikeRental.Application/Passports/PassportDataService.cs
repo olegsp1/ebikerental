@@ -43,7 +43,18 @@ public sealed partial class PassportDataService(
             return null;
         }
 
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        if (input.BirthDate is null
+            || input.BirthDate < new DateOnly(1900, 1, 1)
+            || input.BirthDate > today)
+        {
+            throw new PassportDataException(
+                "invalid_birth_date",
+                "Укажите корректную дату рождения.",
+                "birthDate");
+        }
+
         var passport = ValidateAndNormalize(input, today);
         var encrypted = protector.Protect(userId, passport);
 
@@ -69,6 +80,8 @@ public sealed partial class PassportDataService(
             }
         }
 
+        user.BirthDate = input.BirthDate;
+        user.UpdatedAt = now;
         await repository.SaveChangesAsync(cancellationToken);
 
         return ToProfile(user, passport);
@@ -195,6 +208,7 @@ public sealed partial class PassportDataService(
             user.Id,
             user.Phone,
             BuildFullName(user),
+            user.BirthDate,
             user.Email,
             passport);
 

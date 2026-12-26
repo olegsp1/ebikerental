@@ -182,9 +182,9 @@ h3 {
 .nav {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.2rem;
-  overflow-x: auto;
 }
 
 .nav__link {
@@ -205,6 +205,63 @@ h3 {
 }
 
 .nav__link--active {
+  background: var(--red);
+  color: var(--light);
+}
+
+.nav__dropdown-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.nav__dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 70;
+  display: grid;
+  gap: 0.15rem;
+  min-width: 250px;
+  max-width: min(320px, calc(100vw - 2rem));
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--red);
+  border-radius: 2px;
+  background: var(--black);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    visibility 140ms ease;
+}
+
+.nav__dropdown-wrap:hover .nav__dropdown,
+.nav__dropdown-wrap:has(:focus-visible) .nav__dropdown {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.nav__dropdown-link {
+  padding: 0.55rem 0.7rem;
+  border-radius: 2px;
+  color: var(--gray);
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.nav__dropdown-link:hover {
+  background: rgba(232, 232, 232, 0.08);
+  color: var(--light);
+}
+
+.nav__dropdown-link--active {
   background: var(--red);
   color: var(--light);
 }
@@ -1465,6 +1522,34 @@ textarea {
 .admin-layout {
   display: grid;
   gap: 1.5rem;
+}
+
+.admin-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 1rem;
+}
+
+.admin-panel-card {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.admin-panel-card:hover {
+  border-color: var(--red);
+  transform: translateY(-2px);
+}
+
+.admin-panel-card__link {
+  margin-top: auto;
+  padding-top: 0.35rem;
+  color: var(--light);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .form-section {

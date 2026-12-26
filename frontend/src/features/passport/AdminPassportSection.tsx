@@ -14,6 +14,7 @@ const emptyForm: SavePassportDataPayload = {
   issuedBy: '',
   issueDate: '',
   departmentCode: '',
+  birthDate: '',
   registrationAddress: '',
   actualAddress: '',
 }
@@ -47,9 +48,9 @@ export function AdminPassportSection() {
         <p className="eyebrow">Персональные данные</p>
         <h2>Паспортные данные клиента</h2>
         <p className="muted">
-          Выберите зарегистрированного клиента и заполните паспортные данные. Они
-          хранятся только в зашифрованном виде (AES-256-GCM) и подставляются в
-          договор аренды.
+          Выберите зарегистрированного клиента и заполните дату рождения и паспортные
+          данные. Паспортные данные хранятся только в зашифрованном виде (AES-256-GCM);
+          дата рождения и паспортные данные подставляются в договор аренды.
         </p>
       </div>
 
@@ -116,6 +117,7 @@ export function AdminPassportSection() {
           <PassportForm
             key={selectedUser.id}
             userId={selectedUser.id}
+            initialBirthDate={passportQuery.data.birthDate}
             initialPassport={passportQuery.data.passport}
           />
         )}
@@ -126,13 +128,19 @@ export function AdminPassportSection() {
 
 interface PassportFormProps {
   userId: string
+  initialBirthDate: string | null
   initialPassport: PassportData | null
 }
 
-function PassportForm({ userId, initialPassport }: PassportFormProps) {
+function PassportForm({
+  userId,
+  initialBirthDate,
+  initialPassport,
+}: PassportFormProps) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState<SavePassportDataPayload>(() =>
-    initialPassport
+  const [form, setForm] = useState<SavePassportDataPayload>(() => ({
+    ...emptyForm,
+    ...(initialPassport
       ? {
           series: initialPassport.series,
           number: initialPassport.number,
@@ -142,8 +150,9 @@ function PassportForm({ userId, initialPassport }: PassportFormProps) {
           registrationAddress: initialPassport.registrationAddress ?? '',
           actualAddress: initialPassport.actualAddress ?? '',
         }
-      : emptyForm,
-  )
+      : {}),
+    birthDate: initialBirthDate ?? '',
+  }))
   const [hasSavedData, setHasSavedData] = useState(initialPassport !== null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -154,7 +163,7 @@ function PassportForm({ userId, initialPassport }: PassportFormProps) {
     onSuccess: (profile) => {
       queryClient.setQueryData(['admin', 'passport', profile.userId], profile)
       setHasSavedData(profile.hasPassportData)
-      setNotice('Паспортные данные сохранены в зашифрованном виде.')
+      setNotice('Дата рождения и паспортные данные сохранены.')
     },
   })
 
@@ -178,6 +187,18 @@ function PassportForm({ userId, initialPassport }: PassportFormProps) {
       </p>
 
       <div className="form-grid">
+        <label>
+          Дата рождения
+          <input
+            type="date"
+            value={form.birthDate}
+            required
+            min="1900-01-01"
+            max={today}
+            onChange={(event) => updateField('birthDate', event.target.value)}
+          />
+        </label>
+
         <label>
           Серия
           <input

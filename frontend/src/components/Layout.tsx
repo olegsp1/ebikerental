@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../features/auth/authContext'
 import { ShopFooter } from '../features/shop/ShopFooter'
@@ -7,8 +8,30 @@ const baseNavItems: Array<{ to: string; label: string; end?: boolean }> = [
   { to: '/', label: 'Главная', end: true },
 ]
 
+const adminNavItems: Array<{
+  to: string
+  label: string
+  end?: boolean
+  superAdminOnly?: boolean
+}> = [
+  { to: '/admin', label: 'Обзор', end: true },
+  { to: '/admin/payments', label: 'Оплаты и чеки' },
+  { to: '/admin/bikes', label: 'Велосипеды в системе' },
+  { to: '/admin/bike-requests', label: 'Заявки на велосипеды' },
+  { to: '/admin/rentals', label: 'Сделки аренды' },
+  { to: '/admin/passport', label: 'Персональные данные' },
+  { to: '/admin/documents', label: 'Электронные документы' },
+  { to: '/admin/admins', label: 'Администраторы', superAdminOnly: true },
+]
+
+function blurAfterPointerClick(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.detail > 0) {
+    event.currentTarget.blur()
+  }
+}
+
 export function Layout() {
-  const { session, isAdmin, signOut } = useAuth()
+  const { session, isAdmin, isSuperAdmin, signOut } = useAuth()
   const { pathname } = useLocation()
 
   const navItems = [
@@ -16,8 +39,10 @@ export function Layout() {
     ...(session?.role === 'customer'
       ? [{ to: '/account', label: 'Личный кабинет' }]
       : []),
-    ...(isAdmin ? [{ to: '/admin', label: 'Админка' }] : []),
   ]
+  const visibleAdminNavItems = adminNavItems.filter(
+    (item) => !item.superAdminOnly || isSuperAdmin,
+  )
 
   const isWidePage = pathname === '/'
 
@@ -49,6 +74,36 @@ export function Layout() {
                 {item.label}
               </NavLink>
             ))}
+            {isAdmin && (
+              <div className="nav__dropdown-wrap">
+                <NavLink
+                  to="/admin"
+                  onClick={blurAfterPointerClick}
+                  className={({ isActive }) =>
+                    isActive ? 'nav__link nav__link--active' : 'nav__link'
+                  }
+                >
+                  Админка
+                </NavLink>
+                <div className="nav__dropdown" aria-label="Разделы админки">
+                  {visibleAdminNavItems.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      onClick={blurAfterPointerClick}
+                      className={({ isActive }) =>
+                        isActive
+                          ? 'nav__dropdown-link nav__dropdown-link--active'
+                          : 'nav__dropdown-link'
+                      }
+                    >
+                      {item.label}
+                    </NavLink>
+                  ))}
+                </div>
+              </div>
+            )}
           </nav>
           {session ? (
             <div className="user-menu">

@@ -85,13 +85,16 @@ public sealed class PassportDataServiceTests
                 " 567890 ",
                 " ОВД района Тверское ",
                 new DateOnly(2015, 3, 1),
-                "770001"));
+                "770001",
+                new DateOnly(1990, 5, 12)));
 
         Assert.NotNull(result);
         Assert.Equal("1234", result!.Passport!.Series);
         Assert.Equal("567890", result.Passport.Number);
         Assert.Equal("ОВД района Тверское", result.Passport.IssuedBy);
         Assert.Equal("770-001", result.Passport.DepartmentCode);
+        Assert.Equal(new DateOnly(1990, 5, 12), result.BirthDate);
+        Assert.Equal(new DateOnly(1990, 5, 12), user.BirthDate);
 
         var sensitive = Assert.Single(repository.Sensitives);
         Assert.NotNull(sensitive.PassportEnc);
@@ -104,6 +107,7 @@ public sealed class PassportDataServiceTests
         var stored = await service.GetAsync(user.Id);
         Assert.NotNull(stored);
         Assert.Equal(SamplePassport, stored!.Passport);
+        Assert.Equal(new DateOnly(1990, 5, 12), stored.BirthDate);
     }
 
     [Fact]
@@ -127,12 +131,15 @@ public sealed class PassportDataServiceTests
                 "098765",
                 "ОВД",
                 new DateOnly(2016, 1, 1),
-                "770-002"));
+                "770-002",
+                new DateOnly(1991, 6, 15)));
 
         var sensitive = Assert.Single(repository.Sensitives);
         Assert.Equal(new DateOnly(2035, 1, 1), sensitive.RetentionUntil);
         Assert.False(sensitive.PassportEnc!.SequenceEqual(new byte[] { 1, 2, 3 }));
         Assert.Equal(1, repository.SaveCalls);
+        Assert.Equal(new DateOnly(1991, 6, 15), user.BirthDate);
+        Assert.Equal(Now, user.UpdatedAt);
     }
 
     [Theory]
@@ -160,7 +167,8 @@ public sealed class PassportDataServiceTests
                     number,
                     issuedBy,
                     new DateOnly(2015, 3, 1),
-                    departmentCode)));
+                    departmentCode,
+                    new DateOnly(1990, 5, 12))));
 
         Assert.Equal(expectedField, exception.Field);
         Assert.Equal(400, exception.StatusCode);
@@ -183,9 +191,37 @@ public sealed class PassportDataServiceTests
                     "567890",
                     "ОВД",
                     new DateOnly(2026, 12, 21),
-                    "770-001")));
+                    "770-001",
+                    new DateOnly(1990, 5, 12))));
 
         Assert.Equal("issueDate", exception.Field);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1899-12-31")]
+    [InlineData("2026-12-21")]
+    public async Task SaveAsync_RejectsMissingOrInvalidBirthDate(string? birthDateValue)
+    {
+        var user = CreateUser();
+        var repository = new FakePassportRepository();
+        repository.Users.Add(user);
+        var service = CreateService(repository);
+        DateOnly? birthDate = birthDateValue is null ? null : DateOnly.Parse(birthDateValue);
+
+        var exception = await Assert.ThrowsAsync<PassportDataException>(() =>
+            service.SaveAsync(
+                user.Id,
+                new PassportDataInput(
+                    "1234",
+                    "567890",
+                    "ОВД",
+                    new DateOnly(2015, 3, 1),
+                    "770-001",
+                    birthDate)));
+
+        Assert.Equal("birthDate", exception.Field);
+        Assert.Empty(repository.Sensitives);
     }
 
     [Fact]
@@ -200,6 +236,7 @@ public sealed class PassportDataServiceTests
         Assert.NotNull(profile);
         Assert.Null(profile!.Passport);
         Assert.Equal("Иванов Иван Иванович", profile.FullName);
+        Assert.Equal(new DateOnly(1990, 1, 1), profile.BirthDate);
 
         Assert.Null(await service.GetAsync(Guid.NewGuid()));
         Assert.Null(await service.SaveAsync(
@@ -209,7 +246,8 @@ public sealed class PassportDataServiceTests
                 "567890",
                 "ОВД",
                 new DateOnly(2015, 3, 1),
-                "770-001")));
+                "770-001",
+                new DateOnly(1990, 5, 12))));
     }
 
     private static AesGcmPassportDataProtector CreateProtector()

@@ -11,7 +11,7 @@ CREATE TABLE users (
     last_name       varchar(100) NOT NULL,
     first_name      varchar(100) NOT NULL,
     middle_name     varchar(100),
-    birth_date      date NOT NULL,
+    birth_date      date,
     status          varchar(20) NOT NULL DEFAULT 'active'
                     CHECK (status IN ('active','blocked','deleted')),
     created_at      timestamptz NOT NULL DEFAULT now(),

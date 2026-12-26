@@ -58,6 +58,9 @@
 - Apply the shared-email migration (drops the unique constraint/index on
   `users.email`) to an existing DB:
   `Get-Content -Raw db/migrations/20261225_allow_duplicate_user_emails.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the nullable-birth-date migration (allows customer registration without a
+  birth date; the admin fills it in passport data) to an existing DB:
+  `Get-Content -Raw db/migrations/20261226_make_user_birth_date_nullable.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -127,9 +130,11 @@
   startup from `Auth:BootstrapAdmin` (opt-in, never overwrites).
   Admin login is the standalone `/admin/login` frontend route, intentionally unlinked
   from navigation. Registration tokens have `token_use=phone_registration` and must
-  never be accepted as access tokens. Customer registration requires a valid
-  email (multiple users may share one email; only phone stays unique) and both
-  mandatory consents (privacy policy and personal-data processing);
+  never be accepted as access tokens. Customer registration collects last name,
+  first name, optional middle name and a valid email (birth date is not collected
+  there; `users.birth_date` is nullable and set by an admin in passport data).
+  Multiple users may share one email; only phone stays unique. Registration requires
+  both mandatory consents (privacy policy and personal-data processing);
   the API rejects missing consents and records `user_acceptances` for
   `privacy_policy` and `pd_consent`. Consent PDFs are served from
   `frontend/public/docs/`. Customers can change their own email in the profile
@@ -179,8 +184,9 @@
   user id bound as AAD, random 12-byte nonce; blob layout `[1][nonce][tag][ciphertext]`).
   Never add plaintext passport columns or log PII. Admin passport endpoints live in
   `Application/Passports` + `Api/Endpoints/PassportEndpoints.cs`: `GET/PUT
-  /api/admin/users/{id}/passport` accept any admin, validate fields, set
-  `retention_until` to at least today + 3 years, and fill contract passport tokens.
+  /api/admin/users/{id}/passport` accept any admin, validate fields, save the
+  customer's birth date to `users.birth_date`, set `retention_until` to at least
+  today + 3 years, and fill contract passport tokens.
   User deletion is pseudonymization; preserve signed documents/signatures and honor
   `retention_until` plus contract + 3 years.
 - Rental deals live in `Application/Rentals` (`RentalDealService`, `IRentalRepository`,
@@ -275,8 +281,11 @@
   `PATCH /api/admin/bikes/{id}/status`, and deleting via `DELETE /api/admin/bikes/{id}`
   remain `super_admin`. A folder containing bikes cannot be deleted (409). Bike statuses
   are `available`, `rented` and `service`; bikes with
-  rental history cannot be deleted (409). The link to this page is in `AdminPage.tsx`; the main admin page
-  itself no longer embeds the bike form/list.
+  rental history cannot be deleted (409). The main `/admin` page (`AdminPage.tsx`) is an
+  overview with cards linking to every separate admin section: `/admin/payments`,
+  `/admin/bikes`, `/admin/bike-requests`, `/admin/rentals`, `/admin/passport`,
+  `/admin/documents` and `/admin/admins` (super admin only). The top-nav «Админка» item
+  opens a hover/focus dropdown with the same links (`Layout.tsx`).
 - Manual payment receipts live in `Application/Payments` (`PaymentService`,
   `IPaymentRepository`, `IReceiptStorage`) and `Api/Endpoints/PaymentEndpoints.cs`.
   `GET /api/admin/payments` lists every payment with exact timestamps, renter and
@@ -293,23 +302,25 @@
   and hostname validation remain enabled. All `/api/admin/payments` endpoints accept
   any admin.
 - Admin document signing is rendered by `src/features/documents/AdminDocumentsSection.tsx`
-  inside the admin page. It searches existing users, uploads a PDF, sends it to Podpislon,
+  on `/admin/documents`. It searches existing users, uploads a PDF, sends it to Podpislon,
   refreshes the status, and downloads original/signed files through authenticated blob
   requests. The document rows are shared via `AdminDocumentsList.tsx`; hidden contracts
   (unsigned for more than a day) are rendered on `/admin/documents/hidden` by
   `src/pages/AdminHiddenDocumentsPage.tsx`. `AdminAdminsSection.tsx` (main admin only)
-  lists admins and creates document-only managers.
+  lists admins and creates document-only managers on the separate `/admin/admins` page.
+  Passport data lives on `/admin/passport` (`AdminPassportSection.tsx`).
 - The bike detail page (`/bikes/:id`) renders a «Подать заявку» button below the price.
   A `customer` submits via `src/api/bikeRequests.ts`; unauthenticated visitors go to
-  `/login?returnTo=/bikes/:id`, and admins do not see the button. The admin page embeds
-  `AdminBikeRequestsSection.tsx` showing all requests.
+  `/login?returnTo=/bikes/:id`, and admins do not see the button. The separate
+  `/admin/bike-requests` page renders `AdminBikeRequestsSection.tsx` showing all requests.
 - Every payment is shown on the separate `/admin/payments` page
   (`src/pages/AdminPaymentsPage.tsx` + `src/features/payments/AdminPaymentsSection.tsx`,
   linked from `AdminPage.tsx`). Each row shows the exact Moscow time, renter data,
   rented bike/batteries, payment type (`Аренда` / `Продление`), amount, receipt upload
   (PDF or image), receipt opening and the SMTP send button.
-- Rental deals are rendered by `src/features/rentals/AdminRentalDealsSection.tsx`
-  (available to every admin, including `manager`) and `AccountRentalsSection.tsx` in the
+- Rental deals are rendered on `/admin/rentals` by
+  `src/features/rentals/AdminRentalDealsSection.tsx`
+  (available to every admin, including `manager`), and `AccountRentalsSection.tsx` in the
   customer account. Both use `src/api/rentals.ts` and `RentalDeal` from
   `src/types/rental.ts`; the shared payment/signing/renewal block is
   `RentalPaymentPanel.tsx`. The admin list shows framework/handover/return document

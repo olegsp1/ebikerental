@@ -12,6 +12,7 @@ export interface UserPassportProfile {
   userId: string
   phone: string
   fullName: string
+  birthDate: string | null
   email: string | null
   hasPassportData: boolean
   passport: PassportData | null
@@ -23,6 +24,7 @@ export interface SavePassportDataPayload {
   issuedBy: string
   issueDate: string
   departmentCode: string
+  birthDate: string
   registrationAddress: string
   actualAddress: string
 }

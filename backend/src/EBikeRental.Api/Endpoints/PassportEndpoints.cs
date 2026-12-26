@@ -46,6 +46,14 @@ public static class PassportEndpoints
                 });
             }
 
+            if (!TryParseDate(request.BirthDate, out var birthDate))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["birthDate"] = ["Укажите дату рождения в формате ГГГГ-ММ-ДД."]
+                });
+            }
+
             try
             {
                 var profile = await service.SaveAsync(
@@ -56,6 +64,7 @@ public static class PassportEndpoints
                         request.IssuedBy,
                         issueDate,
                         request.DepartmentCode,
+                        birthDate,
                         request.RegistrationAddress,
                         request.ActualAddress),
                     cancellationToken);

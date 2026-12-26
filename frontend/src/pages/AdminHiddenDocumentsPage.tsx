@@ -13,8 +13,8 @@ export function AdminHiddenDocumentsPage() {
           <p className="eyebrow">Электронные документы</p>
           <h1>Скрытые договоры</h1>
         </div>
-        <Link className="button button--ghost" to="/admin">
-          ← В админку
+        <Link className="button button--ghost" to="/admin/documents">
+          ← К документам
         </Link>
       </div>
 

@@ -8,6 +8,7 @@ public sealed record SavePassportDataRequest(
     string? IssuedBy,
     string? IssueDate,
     string? DepartmentCode,
+    string? BirthDate,
     string? RegistrationAddress = null,
     string? ActualAddress = null);
 
@@ -35,6 +36,7 @@ public sealed record UserPassportResponse(
     Guid UserId,
     string Phone,
     string FullName,
+    DateOnly? BirthDate,
     string? Email,
     bool HasPassportData,
     PassportDataResponse? Passport)
@@ -44,6 +46,7 @@ public sealed record UserPassportResponse(
             profile.UserId,
             profile.Phone,
             profile.FullName,
+            profile.BirthDate,
             profile.Email,
             profile.Passport is not null,
             profile.Passport is null ? null : PassportDataResponse.FromModel(profile.Passport));

@@ -14,7 +14,6 @@ const initialProfile = {
   lastName: '',
   firstName: '',
   middleName: '',
-  birthDate: '',
   email: '',
   privacyPolicyAccepted: false,
   personalDataConsentAccepted: false,
@@ -22,8 +21,6 @@ const initialProfile = {
 
 const privacyPolicyUrl = '/docs/privacy_policy_final.pdf'
 const personalDataConsentUrl = `/docs/${encodeURIComponent('сonsent_Personal_Data.pdf')}`
-
-const maxBirthDate = new Date().toISOString().slice(0, 10)
 
 function safeReturnTo(value: string | null, fallback: string): string {
   if (!value || !value.startsWith('/') || value.startsWith('//')) {
@@ -114,7 +111,6 @@ export function LoginPage() {
         lastName: profile.lastName,
         firstName: profile.firstName,
         middleName: profile.middleName.trim() || null,
-        birthDate: profile.birthDate,
         email: profile.email,
         privacyPolicyAccepted: profile.privacyPolicyAccepted,
         personalDataConsentAccepted: profile.personalDataConsentAccepted,
@@ -262,19 +258,6 @@ export function LoginPage() {
                   setProfile((current) => ({ ...current, middleName: event.target.value }))
                 }
                 autoComplete="additional-name"
-              />
-            </label>
-            <label>
-              Дата рождения
-              <input
-                type="date"
-                value={profile.birthDate}
-                onChange={(event) =>
-                  setProfile((current) => ({ ...current, birthDate: event.target.value }))
-                }
-                min="1900-01-01"
-                max={maxBirthDate}
-                required
               />
             </label>
             <label className="field-wide">

@@ -60,7 +60,6 @@ public sealed class AuthServiceTests
                 "  Иванов ",
                 " Пётр ",
                 null,
-                new DateOnly(1990, 5, 12),
                 "  Ivanov@Example.COM ",
                 PrivacyPolicyAccepted: true,
                 PersonalDataConsentAccepted: true));
@@ -72,6 +71,7 @@ public sealed class AuthServiceTests
         Assert.Equal("ivanov@example.com", user.Email);
         Assert.Equal("Иванов", user.LastName);
         Assert.Equal("Пётр", user.FirstName);
+        Assert.Null(user.BirthDate);
         Assert.Equal(UserStatus.Active, user.Status);
         Assert.Equal(2, repository.LegalDocuments.Count);
         Assert.Contains(repository.LegalDocuments, d => d.DocType == LegalDocumentType.PrivacyPolicy);
@@ -106,7 +106,6 @@ public sealed class AuthServiceTests
                     "Иванов",
                     "Пётр",
                     null,
-                    new DateOnly(1990, 5, 12),
                     "ivanov@example.com",
                     PrivacyPolicyAccepted: true,
                     PersonalDataConsentAccepted: false)));
@@ -141,7 +140,6 @@ public sealed class AuthServiceTests
             "Иванов",
             "Пётр",
             null,
-            new DateOnly(1990, 5, 12),
             "not-an-email",
             PrivacyPolicyAccepted: true,
             PersonalDataConsentAccepted: true);

@@ -41,7 +41,6 @@ export interface RegisterPhonePayload {
   lastName: string
   firstName: string
   middleName: string | null
-  birthDate: string
   email: string
   privacyPolicyAccepted: boolean
   personalDataConsentAccepted: boolean
