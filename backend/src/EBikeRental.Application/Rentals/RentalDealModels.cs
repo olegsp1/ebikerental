@@ -53,6 +53,7 @@ public sealed record RentalDealView(
     string? PaymentUrl,
     string? QrCodeDataUrl,
     string? CardMask,
+    bool CardLinked,
     DateOnly? NextPaymentDue,
     Guid DocumentId,
     string DocumentStatus,

@@ -1257,6 +1257,12 @@ public sealed class RentalDealService(
         var succeededPayment = payment is { Status: PaymentStatus.Succeeded }
             ? payment
             : await rentals.GetLatestSucceededPaymentAsync(rental.Id, cancellationToken);
+        var linkedMethod = payment?.Method ?? succeededPayment?.Method;
+        // T-Bank GetState returns RebillId but may omit card details (Pan/CardType),
+        // so a saved payment method token means the card is linked even without a mask.
+        var cardLinked = linkedMethod is not null &&
+            !string.IsNullOrWhiteSpace(linkedMethod.Token);
+        var cardMask = linkedMethod?.CardMask;
         var rentalPeriodStart = rental.StartDate;
         var rentalPeriodEnd = succeededPayment?.PeriodEnd ?? periodEnd;
         var paymentUrl = payment is { Status: PaymentStatus.Pending }
@@ -1291,7 +1297,8 @@ public sealed class RentalDealService(
             string.IsNullOrWhiteSpace(paymentUrl)
                 ? null
                 : qrCodes.CreatePngDataUrl(paymentUrl),
-            payment?.Method?.CardMask,
+            cardMask,
+            cardLinked,
             rental.NextPaymentDue,
             contractDocument?.Id ?? Guid.Empty,
             contractDocument?.Status.ToString().ToLowerInvariant() ?? "missing",

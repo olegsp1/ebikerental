@@ -49,6 +49,7 @@ export interface RentalDeal {
   paymentUrl: string | null
   qrCodeDataUrl: string | null
   cardMask: string | null
+  cardLinked: boolean
   nextPaymentDue: string | null
   documentId: string
   documentStatus: RentalDocumentStatus

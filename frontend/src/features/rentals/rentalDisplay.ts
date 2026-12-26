@@ -103,8 +103,10 @@ export function recurringStatusLabel(deal: RentalDeal): string {
     return 'Автопродление приостановлено до подписания акта возврата'
   }
 
-  if (deal.cardMask) {
-    return `Карта ${deal.cardMask} · автопродление включено`
+  if (deal.cardLinked) {
+    return deal.cardMask
+      ? `Карта ${deal.cardMask} · автопродление включено`
+      : 'Карта привязана · автопродление включено'
   }
 
   if (deal.status !== 'active') {

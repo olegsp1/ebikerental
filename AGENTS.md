@@ -232,7 +232,9 @@
   are not implemented).
 - T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
   Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
-  terminal password. `TBank:SandboxEmulator=true` is Development-only: `Init` returns a
+  terminal password. T-Bank `GetState` returns `RebillId` but may omit `Pan`/`CardType`,
+  so `RentalDealView.CardLinked` is derived from a saved payment method token rather
+  than from `CardMask`; the UI must use `cardLinked` to decide whether a card is linked. `TBank:SandboxEmulator=true` is Development-only: `Init` returns a
   link to the dev payment page `GET /api/dev/payments/{orderId}` (base URL from
   `TBank:EmulatorPaymentUrlBase`), which confirms via
   `POST /api/dev/payments/{orderId}/pay`, and sandbox `Charge` confirms saved cards

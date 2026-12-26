@@ -488,7 +488,7 @@ export function AdminRentalDealsSection() {
           const canCancel =
             deal.status === 'active' &&
             deal.paymentStatus !== 'succeeded' &&
-            !deal.cardMask
+            !deal.cardLinked
           const isFinishing = finishingDealId === deal.id
           const isBusy =
             refreshMutation.isPending ||
@@ -556,8 +556,10 @@ export function AdminRentalDealsSection() {
                   <span>
                     {isReturnActPending(deal)
                       ? 'Приостановлено до подписания акта возврата'
-                      : deal.cardMask
-                        ? `Карта ${deal.cardMask}`
+                      : deal.cardLinked
+                        ? deal.cardMask
+                          ? `Карта ${deal.cardMask}`
+                          : 'Карта привязана'
                         : deal.status === 'active'
                           ? 'Карта не привязана'
                           : 'Остановлено'}

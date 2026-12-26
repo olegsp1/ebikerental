@@ -40,6 +40,7 @@ public sealed class RentalDealServiceTests
         Assert.Null(result.PaymentUrl);
         Assert.Null(result.QrCodeDataUrl);
         Assert.Null(result.CardMask);
+        Assert.False(result.CardLinked);
         Assert.Null(result.NextPaymentDue);
         Assert.Equal("pending", result.DocumentStatus);
         Assert.Equal("pending", result.HandoverDocumentStatus);
@@ -454,12 +455,47 @@ public sealed class RentalDealServiceTests
         Assert.Equal(method.Id, payment.MethodId);
         Assert.Equal("succeeded", result!.PaymentStatus);
         Assert.Equal("2200 **** **** 1234", result.CardMask);
+        Assert.True(result.CardLinked);
         Assert.Equal(new DateOnly(2026, 12, 24), result.NextPaymentDue);
         Assert.Null(result.PaymentUrl);
         Assert.Null(result.QrCodeDataUrl);
 
         await fixture.Service.RefreshAsync(rental.Id);
         Assert.Single(fixture.Rentals.PaymentMethods);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_OnConfirmedInitialPayment_WithoutCardMaskMarksCardLinked()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+        // Real T-Bank GetState returns RebillId but not Pan/CardType.
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false,
+            RebillId: "rebill-1");
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal("rebill-1", method.Token);
+        Assert.Null(method.CardMask);
+        Assert.True(result!.CardLinked);
+        Assert.Null(result.CardMask);
+        Assert.Equal(new DateOnly(2026, 12, 24), result.NextPaymentDue);
+
+        var listed = Assert.Single(await fixture.Service.GetAllAsync());
+        Assert.True(listed.CardLinked);
+        Assert.Null(listed.CardMask);
     }
 
     [Fact]
@@ -655,6 +691,7 @@ public sealed class RentalDealServiceTests
         Assert.NotNull(payment.PaidAt);
         Assert.Equal("succeeded", result!.PaymentStatus);
         Assert.Equal("0000 **** **** 0000", result.CardMask);
+        Assert.True(result.CardLinked);
         Assert.Equal(new DateOnly(2026, 12, 24), rental.NextPaymentDue);
         var method = Assert.Single(fixture.Rentals.PaymentMethods);
         Assert.Equal($"sandbox-{payment.Id:N}", method.Token);
