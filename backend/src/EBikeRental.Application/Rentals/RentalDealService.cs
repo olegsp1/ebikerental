@@ -30,6 +30,16 @@ public interface IRentalDealService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Creates a fresh payment attempt and payment link after the latest payment
+    /// attempt failed. When <paramref name="ownerUserId"/> is set, only rentals
+    /// belonging to that customer are accessible.
+    /// </summary>
+    Task<RentalDealView?> RetryPaymentAsync(
+        Guid id,
+        Guid? ownerUserId = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Finds a deal by the acquiring payment id (the T-Bank <c>OrderId</c>).
     /// </summary>
     Task<RentalDealView?> GetByPaymentIdAsync(
@@ -189,30 +199,53 @@ public sealed class RentalDealService(
             passport,
             contractNumber);
 
-        var frameworkContent = await contractGenerator.RenderFrameworkContractAsync(
-            documentData,
+        var previousContract = await documents.GetLatestSignedDocumentAsync(
+            user.Id,
+            DocumentKind.RentalContract,
             cancellationToken);
+        var needsContract = previousContract is null;
+        var frameworkContent = needsContract
+            ? await contractGenerator.RenderFrameworkContractAsync(documentData, cancellationToken)
+            : null;
         var handoverContent = await contractGenerator.RenderHandoverActAsync(
             documentData,
             cancellationToken);
 
-        var contractDraft = await documents.CreateDraftAsync(
-            new CreateDraftSignableDocumentCommand(
-                user.Id,
-                DocumentKind.RentalContract,
-                $"framework-contract-{contractNumber}.pdf",
-                frameworkContent),
-            cancellationToken);
-
-        if (contractDraft is null)
-        {
-            return null;
-        }
-
+        SignableDocumentView? contractDraft = null;
         SignableDocumentView? handoverDraft = null;
 
         try
         {
+            SignableDocument contractDocument;
+            if (previousContract is not null)
+            {
+                // A repeat rental reuses the framework contract the customer has
+                // already signed; only the new handover act needs a signature.
+                contractDocument = previousContract.Document;
+            }
+            else
+            {
+                contractDraft = await documents.CreateDraftAsync(
+                    new CreateDraftSignableDocumentCommand(
+                        user.Id,
+                        DocumentKind.RentalContract,
+                        $"framework-contract-{contractNumber}.pdf",
+                        frameworkContent!),
+                    cancellationToken);
+
+                if (contractDraft is null)
+                {
+                    return null;
+                }
+
+                var submittedContract = await documents.SubmitAsync(
+                    contractDraft.Document.Id,
+                    ipAddress,
+                    userAgent,
+                    cancellationToken) ?? contractDraft;
+                contractDocument = submittedContract.Document;
+            }
+
             handoverDraft = await documents.CreateDraftAsync(
                 new CreateDraftSignableDocumentCommand(
                     user.Id,
@@ -223,23 +256,22 @@ public sealed class RentalDealService(
 
             if (handoverDraft is null)
             {
-                await documents.DeleteDraftAsync(contractDraft.Document.Id, cancellationToken);
+                if (needsContract && contractDraft is not null)
+                {
+                    await documents.DeleteDraftAsync(contractDraft.Document.Id, cancellationToken);
+                }
+
                 return null;
             }
 
-            var submittedContract = await documents.SubmitAsync(
-                contractDraft.Document.Id,
-                ipAddress,
-                userAgent,
-                cancellationToken) ?? contractDraft;
             var submittedHandover = await documents.SubmitAsync(
                 handoverDraft.Document.Id,
                 ipAddress,
                 userAgent,
                 cancellationToken) ?? handoverDraft;
 
-            rental.ContractDocumentId = submittedContract.Document.Id;
-            rental.ContractDocument = submittedContract.Document;
+            rental.ContractDocumentId = contractDocument.Id;
+            rental.ContractDocument = contractDocument;
             rental.Acts.Add(new RentalAct
             {
                 Id = Guid.NewGuid(),
@@ -264,7 +296,11 @@ public sealed class RentalDealService(
                 await documents.DeleteDraftAsync(handoverDraft.Document.Id, cancellationToken);
             }
 
-            await documents.DeleteDraftAsync(contractDraft.Document.Id, cancellationToken);
+            if (needsContract && contractDraft is not null)
+            {
+                await documents.DeleteDraftAsync(contractDraft.Document.Id, cancellationToken);
+            }
+
             throw;
         }
     }
@@ -376,6 +412,82 @@ public sealed class RentalDealService(
                 CardMask: "0000 **** **** 0000");
             await MarkPaymentSucceededAsync(rental, payment, sandboxState, cancellationToken);
         }
+
+        return await ToViewAsync(rental, payment, cancellationToken);
+    }
+
+    public async Task<RentalDealView?> RetryPaymentAsync(
+        Guid id,
+        Guid? ownerUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var rental = await rentals.GetRentalAsync(id, cancellationToken);
+        if (rental is null ||
+            (ownerUserId is { } ownerId && rental.UserId != ownerId))
+        {
+            return null;
+        }
+
+        if (rental.Status != RentalStatus.Active)
+        {
+            throw new RentalDealException(
+                "rental_not_active",
+                "Повторить оплату можно только для активной аренды.",
+                409);
+        }
+
+        var failedPayment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
+        if (failedPayment is null || failedPayment.Status != PaymentStatus.Failed)
+        {
+            throw new RentalDealException(
+                "payment_not_failed",
+                "Повторная оплата доступна только для платежа, который не прошёл.",
+                409);
+        }
+
+        var isInitial = IsInitialPayment(rental, failedPayment);
+        var periodStart = failedPayment.PeriodStart
+            ?? (isInitial ? rental.StartDate : rental.NextPaymentDue ?? rental.StartDate);
+        var periodEnd = failedPayment.PeriodEnd
+            ?? periodStart.AddDays(Math.Max(1, rental.TermDays) - 1);
+        var amountKop = failedPayment.AmountKop > 0
+            ? failedPayment.AmountKop
+            : CalculatePeriodAmount(rental);
+        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var now = clock.GetUtcNow();
+        var payment = new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = rental.UserId,
+            RentalId = rental.Id,
+            MethodId = isInitial ? null : failedPayment.MethodId,
+            Method = isInitial ? null : failedPayment.Method,
+            Kind = PaymentKind.Daily,
+            PeriodStart = periodStart,
+            PeriodEnd = periodEnd,
+            AmountKop = amountKop,
+            Status = PaymentStatus.Pending,
+            CreatedAt = now
+        };
+
+        var description = isInitial
+            ? $"Повторная оплата проката велосипеда «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}."
+            : $"Повторная оплата продления аренды «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.";
+
+        var session = await tbank.InitAsync(
+            new TBankInitRequest(
+                payment.Id,
+                amountKop,
+                description,
+                Recurrent: isInitial,
+                CustomerKey: isInitial ? rental.UserId.ToString("N") : null),
+            cancellationToken);
+
+        payment.ProviderTxId = session.PaymentId;
+        payment.PaymentUrl = session.PaymentUrl;
+
+        await rentals.AddPaymentAsync(payment, cancellationToken);
+        await rentals.SaveChangesAsync(cancellationToken);
 
         return await ToViewAsync(rental, payment, cancellationToken);
     }
@@ -937,14 +1049,9 @@ public sealed class RentalDealService(
     {
         payment.Status = PaymentStatus.Failed;
 
-        if (IsInitialPayment(rental, payment))
-        {
-            rental.Status = RentalStatus.Cancelled;
-            rental.EndedAt = clock.GetUtcNow();
-            rental.NextPaymentDue = null;
-            rental.Bike.Status = BikeStatus.Available;
-        }
-
+        // A failed payment keeps the rental active and the bike reserved so the
+        // customer can retry the same period with a fresh payment link. The
+        // administrator can still cancel the unpaid deal explicitly.
         await rentals.SaveChangesAsync(cancellationToken);
     }
 

@@ -194,8 +194,13 @@
   `Api/Endpoints/RentalEndpoints.cs`. `POST /api/admin/rental-deals` reserves an
   `available` bike, snapshots its price/batteries, renders the framework agreement and
   handover act, creates both `signable_documents` drafts and submits them to Podpislon.
+  If the customer already has a signed framework agreement (resolved through
+  `IDocumentSigningService.GetLatestSignedDocumentAsync` and `IDocumentRepository`),
+  the new rental reuses that document (`rentals.contract_document_id`) and only a fresh
+  handover act is created and sent for signing.
   No payment exists yet (`paymentStatus=missing`). `refresh`/the background poller sync
-  signing status; once both documents are signed, the service creates the first daily
+  signing status; once both documents are signed (or the reused framework contract plus
+  the new handover act), the service creates the first daily
   payment for the initial period (`term_days` days) via T-Bank `Init` with
   `Recurrent=Y` and `CustomerKey`, so the payment page also binds the card. After a
   confirmed initial payment the `RebillId` is stored in `payment_methods.token`,
@@ -203,7 +208,14 @@
   after the paid period. When due, the poller charges the same period amount for the
   next `term_days` via `Init` with `OperationInitiatorType=R` + T-Bank `Charge` and
   advances `next_payment_due`; a failed renewal is recorded and does not extend the
-  rental. `POST /api/admin/rental-deals/{id}/finish` accepts actual return date/time,
+  rental. A failed payment no longer cancels the rental: it stays `active` and the bike
+  stays `rented` so the customer can retry. `POST /api/admin/rental-deals/{id}/retry-payment`
+  and the customer-owned `POST /api/account/rental-deals/{id}/retry-payment` create a
+  fresh `pending` payment for the same unpaid period with a new T-Bank `Init` link/QR
+  (initial retries keep `Recurrent=Y` + `CustomerKey`; renewal retries use a regular
+  payment link) and leave the old failed attempt for history. `RETRY_PAYMENT` is
+  rejected with `409` unless the rental is `active` and its latest payment is `failed`.
+  `POST /api/admin/rental-deals/{id}/finish` accepts actual return date/time,
   return condition and damage description, creates/submits the return act (kind
   `return_act`) and pauses recurring payments while the rental stays `active` and the
   bike stays `rented` (a second finish returns `409`). Only when the return act is
@@ -323,8 +335,10 @@
   (available to every admin, including `manager`), and `AccountRentalsSection.tsx` in the
   customer account. Both use `src/api/rentals.ts` and `RentalDeal` from
   `src/types/rental.ts`; the shared payment/signing/renewal block is
-  `RentalPaymentPanel.tsx`. The admin list shows framework/handover/return document
-  buttons and a «Закончить аренду» form that posts actual return date/time, condition
+  `RentalPaymentPanel.tsx`. When `paymentStatus` is `failed` on an active deal the panel
+  (and the admin deal row) shows «Повторить оплату», which calls the admin/customer
+  retry-payment endpoint and replaces the link + QR. The admin list shows
+  framework/handover/return document buttons and a «Закончить аренду» form that posts actual return date/time, condition
   and damage description to `POST /api/admin/rental-deals/{id}/finish`. While the return
   act awaits signing, the deal remains `active`, the UI labels autocontinuation as
   paused, and the finish button is hidden until the act is signed or expires.
@@ -376,10 +390,11 @@
   Rental duration is specified in days (1..365) and the contract rate token uses the
   full daily price. `payment_methods.token` stores the T-Bank `RebillId` (never a card
   number); `payments.method_id` links a payment to that saved method.
-- Bikes are reserved by setting `bikes.status='rented'`; cancel, initial-payment failure
-  or a signed return act finishes the rental, returns the bike to `available` and sets
-  `ended_at`. While the return act is pending the bike stays `rented` and the rental
-  stays `active`.
+- Bikes are reserved by setting `bikes.status='rented'`; cancel or a signed return act
+  finishes the rental, returns the bike to `available` and sets `ended_at`. An initial
+  payment failure keeps the rental `active` and bike `rented` so the payment can be
+  retried; only explicit `cancel` releases the bike. While the return act is pending the
+  bike stays `rented` and the rental stays `active`.
 - `signable_documents.file_key`/`content_hash` become immutable after `draft`;
   `document_signatures` and `signing_events` are append-only triggers.
 - `admin_accounts.login` is stored lowercase and unique; `password_hash` is PBKDF2.

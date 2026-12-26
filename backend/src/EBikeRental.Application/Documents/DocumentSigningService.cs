@@ -411,6 +411,20 @@ public sealed class DocumentSigningService(
         CancellationToken cancellationToken = default)
         => GetByVisibilityAsync(hidden: true, cancellationToken);
 
+    public async Task<SignableDocumentView?> GetLatestSignedDocumentAsync(
+        Guid userId,
+        DocumentKind kind,
+        CancellationToken cancellationToken = default)
+    {
+        var document = await documents.GetLatestSignedDocumentAsync(
+            userId,
+            kind,
+            cancellationToken);
+        return document is null
+            ? null
+            : new SignableDocumentView(document, document.User, HasSignature: true);
+    }
+
     private async Task<IReadOnlyList<SignableDocumentView>> GetByVisibilityAsync(
         bool hidden,
         CancellationToken cancellationToken)

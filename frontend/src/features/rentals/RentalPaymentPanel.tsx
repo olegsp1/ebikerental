@@ -12,11 +12,21 @@ import type { RentalDeal } from '../../types/rental'
 
 interface RentalPaymentPanelProps {
   deal: RentalDeal
+  onRetryPayment?: () => void
+  retrying?: boolean
 }
 
-export function RentalPaymentPanel({ deal }: RentalPaymentPanelProps) {
+export function RentalPaymentPanel({
+  deal,
+  onRetryPayment,
+  retrying = false,
+}: RentalPaymentPanelProps) {
   const showPaymentLink =
     deal.paymentStatus === 'pending' && Boolean(deal.paymentUrl)
+  const canRetryPayment =
+    deal.paymentStatus === 'failed' &&
+    deal.status === 'active' &&
+    Boolean(onRetryPayment)
 
   return (
     <div className="rental-payment">
@@ -83,10 +93,26 @@ export function RentalPaymentPanel({ deal }: RentalPaymentPanelProps) {
           </p>
         ) : deal.paymentStatus === 'missing' ? (
           <p className="muted">
-            Оплата будет создана автоматически после подписания договора и акта
-            приёма-передачи.
+            Оплата будет создана автоматически после подписания необходимых
+            документов.
           </p>
         ) : null}
+
+        {canRetryPayment && (
+          <div className="rental-payment__retry">
+            <p className="muted">
+              Оплата не прошла. Создайте новую ссылку на оплату и повторите платёж.
+            </p>
+            <button
+              className="button"
+              type="button"
+              disabled={retrying}
+              onClick={onRetryPayment}
+            >
+              {retrying ? 'Создание ссылки…' : 'Повторить оплату'}
+            </button>
+          </div>
+        )}
       </div>
 
       {showPaymentLink && deal.qrCodeDataUrl && (

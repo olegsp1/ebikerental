@@ -1980,6 +1980,13 @@ textarea {
   margin-top: 0.25rem;
 }
 
+.rental-payment__retry {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
 .rental-payment__qr {
   display: grid;
   gap: 0.35rem;

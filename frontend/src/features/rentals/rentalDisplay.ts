@@ -51,6 +51,13 @@ export function signingStatusLabel(deal: RentalDeal): string {
     return 'Подписание отменено или истекло'
   }
 
+  if (
+    deal.documentStatus === 'signed' &&
+    deal.handoverDocumentStatus === 'pending'
+  ) {
+    return 'Ожидает подписания акта приёма-передачи'
+  }
+
   if (statuses.some((status) => status === 'pending')) {
     return 'Ожидает подписания документов'
   }

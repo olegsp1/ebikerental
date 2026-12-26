@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { rentalsApi } from '../../api/rentals'
 import { formatRubles } from '../bikes/bikeDisplay'
 import { RentalPaymentPanel } from './RentalPaymentPanel'
@@ -13,9 +13,17 @@ import {
 } from './rentalDisplay'
 
 export function AccountRentalsSection() {
+  const queryClient = useQueryClient()
   const dealsQuery = useQuery({
     queryKey: ['my-rental-deals'],
     queryFn: rentalsApi.myDeals,
+  })
+
+  const retryPaymentMutation = useMutation({
+    mutationFn: rentalsApi.retryMyPayment,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['my-rental-deals'] })
+    },
   })
 
   if (dealsQuery.isLoading) {
@@ -44,6 +52,14 @@ export function AccountRentalsSection() {
 
   return (
     <div className="rental-deal-list">
+      {retryPaymentMutation.isError && (
+        <p className="error">
+          Не удалось создать ссылку на оплату:{' '}
+          {retryPaymentMutation.error instanceof Error
+            ? retryPaymentMutation.error.message
+            : 'неизвестная ошибка'}
+        </p>
+      )}
       {dealsQuery.data.map((deal) => (
         <article key={deal.id} className="rental-deal-row rental-deal-row--account">
           <div className="rental-deal-row__info">
@@ -87,7 +103,14 @@ export function AccountRentalsSection() {
             )}
           </div>
 
-          <RentalPaymentPanel deal={deal} />
+          <RentalPaymentPanel
+            deal={deal}
+            onRetryPayment={() => retryPaymentMutation.mutate(deal.id)}
+            retrying={
+              retryPaymentMutation.isPending &&
+              retryPaymentMutation.variables === deal.id
+            }
+          />
         </article>
       ))}
     </div>

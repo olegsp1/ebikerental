@@ -113,7 +113,9 @@ export function AdminRentalDealsSection() {
       setBatteryIds([])
       setNotice({
         tone: 'success',
-        text: 'Сделка создана. Договор и акт приёма-передачи отправлены клиенту на подписание. Оплата появится после подписания обоих документов.',
+        text: deal.documentSigned
+          ? 'Сделка создана. Ранее подписанный рамочный договор переиспользован; клиенту на подписание отправлен только акт приёма-передачи. Оплата появится после его подписания.'
+          : 'Сделка создана. Договор и акт приёма-передачи отправлены клиенту на подписание. Оплата появится после подписания обоих документов.',
       })
       invalidateDeals()
     },
@@ -154,6 +156,18 @@ export function AdminRentalDealsSection() {
       setNotice({
         tone: 'success',
         text: 'Платёж подтверждён. Карта сохранена для автоматического продления аренды.',
+      })
+      invalidateDeals()
+    },
+  })
+
+  const retryPaymentMutation = useMutation({
+    mutationFn: rentalsApi.retryPayment,
+    onSuccess: (deal) => {
+      setLastDeal(deal)
+      setNotice({
+        tone: 'success',
+        text: 'Создана новая ссылка на оплату. Откройте её или отправьте клиенту.',
       })
       invalidateDeals()
     },
@@ -248,6 +262,7 @@ export function AdminRentalDealsSection() {
     refreshMutation.error ??
     cancelMutation.error ??
     confirmMutation.error ??
+    retryPaymentMutation.error ??
     finishMutation.error ??
     openDocumentMutation.error
 
@@ -260,8 +275,10 @@ export function AdminRentalDealsSection() {
           Выберите клиента и свободный велосипед. Система сформирует и отправит на
           подписание рамочный договор и акт приёма-передачи. После подписания обоих
           документов клиент получит ссылку на первую оплату и привязку карты для
-          автоматического продления. По окончании аренды заполните данные возврата и
-          отправьте акт возврата на подписание.
+          автоматического продления. Если клиент уже подписывал рамочный договор, при
+          повторной аренде он не отправляется повторно — подписывается только новый акт
+          приёма-передачи. По окончании аренды заполните данные возврата и отправьте акт
+          возврата на подписание.
         </p>
       </div>
 
@@ -441,7 +458,11 @@ export function AdminRentalDealsSection() {
 
       {lastDeal && (
         <div className="panel rental-payment-card">
-          <RentalPaymentPanel deal={lastDeal} />
+          <RentalPaymentPanel
+            deal={lastDeal}
+            onRetryPayment={() => retryPaymentMutation.mutate(lastDeal.id)}
+            retrying={retryPaymentMutation.isPending}
+          />
         </div>
       )}
 
@@ -473,6 +494,7 @@ export function AdminRentalDealsSection() {
             refreshMutation.isPending ||
             cancelMutation.isPending ||
             confirmMutation.isPending ||
+            retryPaymentMutation.isPending ||
             finishMutation.isPending ||
             openDocumentMutation.isPending
 
@@ -662,6 +684,16 @@ export function AdminRentalDealsSection() {
                     onClick={() => confirmMutation.mutate(deal.id)}
                   >
                     Подтвердить оплату
+                  </button>
+                )}
+                {deal.paymentStatus === 'failed' && deal.status === 'active' && (
+                  <button
+                    className="button button--ghost"
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => retryPaymentMutation.mutate(deal.id)}
+                  >
+                    Повторить оплату
                   </button>
                 )}
                 {canCancel && (

@@ -1,3 +1,5 @@
+using EBikeRental.Domain.Enums;
+
 namespace EBikeRental.Application.Documents;
 
 public interface IDocumentSigningService
@@ -59,6 +61,15 @@ public interface IDocumentSigningService
     /// Unsigned documents created more than a day ago.
     /// </summary>
     Task<IReadOnlyList<SignableDocumentView>> GetHiddenAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the most recently signed document of the given kind for a user,
+    /// for example a framework rental contract that can be reused for a repeat rental.
+    /// </summary>
+    Task<SignableDocumentView?> GetLatestSignedDocumentAsync(
+        Guid userId,
+        DocumentKind kind,
         CancellationToken cancellationToken = default);
 
     Task<SignableDocumentView?> RefreshAsync(

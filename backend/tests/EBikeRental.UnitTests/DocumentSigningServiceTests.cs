@@ -292,6 +292,18 @@ public sealed class DocumentSigningServiceTests
             CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<SignableDocument>>(Documents);
 
+        public Task<SignableDocument?> GetLatestSignedDocumentAsync(
+            Guid userId,
+            DocumentKind kind,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Documents
+                .Where(document =>
+                    document.UserId == userId &&
+                    document.Kind == kind &&
+                    document.Status == DocumentStatus.Signed)
+                .OrderByDescending(document => document.SignedAt ?? document.CreatedAt)
+                .FirstOrDefault());
+
         public Task<DocumentSignature?> GetSignatureAsync(
             Guid documentId,
             CancellationToken cancellationToken = default)

@@ -157,6 +157,31 @@ public static class RentalEndpoints
         .ProducesProblem(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status404NotFound);
 
+        admin.MapPost("/{id:guid}/retry-payment", async (
+            Guid id,
+            IRentalDealService service,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var deal = await service.RetryPaymentAsync(id, cancellationToken: cancellationToken);
+                return deal is null ? Results.NotFound() : Results.Ok(RentalDealResponse.FromModel(deal));
+            }
+            catch (RentalDealException exception)
+            {
+                return Error(exception);
+            }
+            catch (TBankException exception)
+            {
+                return Results.Problem(exception.Message, statusCode: StatusCodes.Status502BadGateway);
+            }
+        })
+        .WithName("RetryRentalDealPayment")
+        .Produces<RentalDealResponse>()
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status502BadGateway)
+        .Produces(StatusCodes.Status404NotFound);
+
         if (includeDevelopmentTools)
         {
             // Development-only: emulates a successful T-Bank payment when the
@@ -204,6 +229,40 @@ public static class RentalEndpoints
         })
         .WithName("GetMyRentalDeals")
         .Produces<IEnumerable<RentalDealResponse>>();
+
+        customer.MapPost("/{id:guid}/retry-payment", async (
+            Guid id,
+            ClaimsPrincipal principal,
+            IRentalDealService service,
+            CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId))
+            {
+                return Results.Unauthorized();
+            }
+
+            try
+            {
+                var deal = await service.RetryPaymentAsync(
+                    id,
+                    ownerUserId: userId,
+                    cancellationToken: cancellationToken);
+                return deal is null ? Results.NotFound() : Results.Ok(RentalDealResponse.FromModel(deal));
+            }
+            catch (RentalDealException exception)
+            {
+                return Error(exception);
+            }
+            catch (TBankException exception)
+            {
+                return Results.Problem(exception.Message, statusCode: StatusCodes.Status502BadGateway);
+            }
+        })
+        .WithName("RetryMyRentalDealPayment")
+        .Produces<RentalDealResponse>()
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status502BadGateway)
+        .Produces(StatusCodes.Status404NotFound);
 
         return app;
     }
