@@ -138,7 +138,7 @@ internal static class ContractTokenValues
             ["ЗАРЯДКА"] = string.IsNullOrWhiteSpace(data.Charger)
                 ? "—"
                 : data.Charger.Trim(),
-            ["КЛЮЧИ"] = "1",
+            ["СЕРИЙНЫЙ_НОМЕР"] = data.BikeSerialNo ?? "—",
             ["ДАТА_ФАКТИЧЕСКОГО_ВОЗВРАТА"] = returnAct is null
                 ? "—"
                 : FormatDate(returnAct.ActualReturnDate),
