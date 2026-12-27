@@ -9,6 +9,12 @@ import type { AuthSession, PhoneCallStartResponse } from '../types/auth'
 type PhoneStep = 'phone' | 'call' | 'register'
 
 const CALL_POLL_INTERVAL_MS = 2500
+const NAME_MAX_LENGTH = 100
+const NON_LETTER_PATTERN = /[^\p{L}]/gu
+
+function sanitizeName(value: string): string {
+  return value.replace(NON_LETTER_PATTERN, '').slice(0, NAME_MAX_LENGTH)
+}
 
 const initialProfile = {
   lastName: '',
@@ -233,9 +239,14 @@ export function LoginPage() {
               <input
                 value={profile.lastName}
                 onChange={(event) =>
-                  setProfile((current) => ({ ...current, lastName: event.target.value }))
+                  setProfile((current) => ({
+                    ...current,
+                    lastName: sanitizeName(event.target.value),
+                  }))
                 }
                 autoComplete="family-name"
+                title="Только буквы"
+                maxLength={NAME_MAX_LENGTH}
                 required
               />
             </label>
@@ -244,9 +255,14 @@ export function LoginPage() {
               <input
                 value={profile.firstName}
                 onChange={(event) =>
-                  setProfile((current) => ({ ...current, firstName: event.target.value }))
+                  setProfile((current) => ({
+                    ...current,
+                    firstName: sanitizeName(event.target.value),
+                  }))
                 }
                 autoComplete="given-name"
+                title="Только буквы"
+                maxLength={NAME_MAX_LENGTH}
                 required
               />
             </label>
@@ -255,9 +271,14 @@ export function LoginPage() {
               <input
                 value={profile.middleName}
                 onChange={(event) =>
-                  setProfile((current) => ({ ...current, middleName: event.target.value }))
+                  setProfile((current) => ({
+                    ...current,
+                    middleName: sanitizeName(event.target.value),
+                  }))
                 }
                 autoComplete="additional-name"
+                title="Только буквы"
+                maxLength={NAME_MAX_LENGTH}
               />
             </label>
             <label className="field-wide">

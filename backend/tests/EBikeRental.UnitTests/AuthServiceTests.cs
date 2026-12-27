@@ -117,6 +117,53 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
+    public async Task PhoneAuth_Registration_RejectsNonLetterNames()
+    {
+        var repository = new FakeAuthRepository();
+        var service = new PhoneAuthService(
+            repository,
+            new FakeTokenIssuer(),
+            new FakeCallVerifier(),
+            new PhoneAuthOptions(),
+            TimeProvider.System);
+        var validProfile = new CustomerProfile(
+            "Иванов",
+            "Пётр",
+            "Иванович",
+            "ivanov@example.com",
+            PrivacyPolicyAccepted: true,
+            PersonalDataConsentAccepted: true);
+
+        foreach (var invalidProfile in new[]
+        {
+            validProfile with { LastName = "Иванов1" },
+            validProfile with { FirstName = "Пётр!" },
+            validProfile with { MiddleName = "Иван ович" },
+            validProfile with { MiddleName = "Иванович-" }
+        })
+        {
+            var exception = await Assert.ThrowsAsync<AuthException>(() =>
+                service.RegisterAsync("reg:+79000000000", invalidProfile));
+            Assert.Equal("invalid_profile", exception.Code);
+            Assert.Equal(400, exception.StatusCode);
+        }
+
+        Assert.Empty(repository.Users);
+        Assert.Empty(repository.Acceptances);
+
+        var latin = await service.RegisterAsync(
+            "reg:+79000000000",
+            validProfile with
+            {
+                LastName = "Ivanov",
+                FirstName = "Petr",
+                MiddleName = "Ivanovich"
+            });
+        Assert.Equal("customer-token", latin.AccessToken);
+        Assert.Single(repository.Users);
+    }
+
+    [Fact]
     public async Task PhoneAuth_Registration_RejectsInvalidEmailAndAllowsSharedEmail()
     {
         var repository = new FakeAuthRepository();

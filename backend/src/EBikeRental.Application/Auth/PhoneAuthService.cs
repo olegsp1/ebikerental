@@ -175,6 +175,15 @@ public sealed class PhoneAuthService(
             throw new AuthException("invalid_profile", "Фамилия и имя не длиннее 100 символов.");
         }
 
+        if (!IsLettersOnly(lastName)
+            || !IsLettersOnly(firstName)
+            || (middleName is not null && !IsLettersOnly(middleName)))
+        {
+            throw new AuthException(
+                "invalid_profile",
+                "Фамилия, имя и отчество могут содержать только буквы.");
+        }
+
         var existing = await repository.FindUserByPhoneAsync(phone, cancellationToken);
         if (existing is not null)
         {
@@ -272,6 +281,9 @@ public sealed class PhoneAuthService(
             },
             cancellationToken);
     }
+
+    private static bool IsLettersOnly(string value)
+        => value.All(char.IsLetter);
 
     private static bool IsValidEmail(string email)
         => MailAddress.TryCreate(email, out var parsed)
