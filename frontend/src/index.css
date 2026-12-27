@@ -2000,6 +2000,48 @@ textarea {
   margin-top: 0.25rem;
 }
 
+.rental-payment__link .button:disabled {
+  cursor: not-allowed;
+}
+
+.rental-payment__recurring {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.rental-payment__recurring p {
+  margin: 0;
+}
+
+.rental-payment__consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  color: var(--light);
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rental-payment__consent input[type='checkbox'] {
+  margin-top: 0.15rem;
+}
+
+.rental-payment__contacts a {
+  color: var(--light);
+  text-decoration: underline;
+  text-decoration-color: var(--red);
+  text-underline-offset: 0.18em;
+}
+
+.rental-payment__contacts a:hover {
+  color: var(--red);
+}
+
 .rental-payment__retry {
   display: grid;
   justify-items: start;

@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { formatRubles } from '../bikes/bikeDisplay'
+import { useShopInfo } from '../shop/useShopInfo'
 import {
   formatDateOnly,
   isReturnActPending,
@@ -14,19 +16,55 @@ interface RentalPaymentPanelProps {
   deal: RentalDeal
   onRetryPayment?: () => void
   retrying?: boolean
+  requireRecurringConsent?: boolean
+}
+
+function formatDaysPeriod(days: number): string {
+  const mod10 = days % 10
+  const mod100 = days % 100
+  if (mod10 === 1 && mod100 !== 11) {
+    return `${days} день`
+  }
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${days} дня`
+  }
+  return `${days} суток`
+}
+
+function nextChargeDate(deal: RentalDeal): string | null {
+  if (deal.nextPaymentDue) {
+    return deal.nextPaymentDue
+  }
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(deal.periodEnd)
+  if (!match) {
+    return null
+  }
+
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + 1),
+  )
+  return date.toISOString().slice(0, 10)
 }
 
 export function RentalPaymentPanel({
   deal,
   onRetryPayment,
   retrying = false,
+  requireRecurringConsent = false,
 }: RentalPaymentPanelProps) {
+  const [recurringConsent, setRecurringConsent] = useState(false)
+  const { data: shop } = useShopInfo()
   const showPaymentLink =
     deal.paymentStatus === 'pending' && Boolean(deal.paymentUrl)
+  const showRecurringConsent = requireRecurringConsent && showPaymentLink
+  const paymentLinkAvailable =
+    showPaymentLink && (!requireRecurringConsent || recurringConsent)
   const canRetryPayment =
     deal.paymentStatus === 'failed' &&
     deal.status === 'active' &&
     Boolean(onRetryPayment)
+  const upcomingChargeDate = nextChargeDate(deal)
 
   return (
     <div className="rental-payment">
@@ -80,16 +118,55 @@ export function RentalPaymentPanel({
           </p>
         )}
 
+        {showRecurringConsent && (
+          <div className="rental-payment__recurring">
+            <p>
+              <strong>Будущие списания:</strong>{' '}
+              {formatRubles(deal.amountKop)} раз в {formatDaysPeriod(deal.days)} за
+              продление аренды.
+            </p>
+            {upcomingChargeDate && (
+              <p className="muted">
+                Ближайшее списание: {formatDateOnly(upcomingChargeDate)}.
+              </p>
+            )}
+            <label className="rental-payment__consent">
+              <input
+                type="checkbox"
+                checked={recurringConsent}
+                onChange={(event) => setRecurringConsent(event.target.checked)}
+              />
+              <span>Согласен(на) с периодическими списаниями</span>
+            </label>
+            {shop && (
+              <p className="muted rental-payment__contacts">
+                Для обращения покупателей по возврату или для отмены подписки:{' '}
+                <a href={`tel:${shop.phone.replace(/[^+\d]/g, '')}`}>
+                  {shop.phone}
+                </a>
+                {' · '}
+                <a href={`mailto:${shop.email}`}>{shop.email}</a>
+              </p>
+            )}
+          </div>
+        )}
+
         {showPaymentLink ? (
           <p className="rental-payment__link">
-            <a
-              className="button button--ghost"
-              href={deal.paymentUrl ?? undefined}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Открыть ссылку на оплату
-            </a>
+            {paymentLinkAvailable ? (
+              <a
+                className="button button--ghost"
+                href={deal.paymentUrl ?? undefined}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Открыть ссылку на оплату
+              </a>
+            ) : (
+              <button className="button button--ghost" type="button" disabled>
+                Открыть ссылку на оплату
+              </button>
+            )}
           </p>
         ) : deal.paymentStatus === 'missing' ? (
           <p className="muted">
@@ -115,7 +192,7 @@ export function RentalPaymentPanel({
         )}
       </div>
 
-      {showPaymentLink && deal.qrCodeDataUrl && (
+      {showPaymentLink && paymentLinkAvailable && deal.qrCodeDataUrl && (
         <figure className="rental-payment__qr">
           <img src={deal.qrCodeDataUrl} alt="QR-код для оплаты" />
           <figcaption className="muted">Отсканируйте в приложении банка</figcaption>

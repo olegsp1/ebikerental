@@ -118,6 +118,7 @@ export function AccountRentalsSection() {
 
           <RentalPaymentPanel
             deal={deal}
+            requireRecurringConsent
             onRetryPayment={() => retryPaymentMutation.mutate(deal.id)}
             retrying={
               retryPaymentMutation.isPending &&
