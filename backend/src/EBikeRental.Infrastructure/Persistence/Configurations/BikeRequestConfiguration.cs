@@ -14,6 +14,7 @@ public sealed class BikeRequestConfiguration : IEntityTypeConfiguration<BikeRequ
         builder.Property(x => x.Id).HasColumnName("id");
         builder.Property(x => x.UserId).HasColumnName("user_id").IsRequired();
         builder.Property(x => x.BikeId).HasColumnName("bike_id").IsRequired();
+        builder.Property(x => x.Days).HasColumnName("days").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
 
         builder.HasIndex(x => new { x.UserId, x.BikeId })

@@ -2,7 +2,7 @@ using EBikeRental.Application.BikeRequests;
 
 namespace EBikeRental.Api.Contracts;
 
-public sealed record CreateBikeRequestRequest(Guid BikeId);
+public sealed record CreateBikeRequestRequest(Guid BikeId, int Days);
 
 public sealed record BikeRequestResponse(
     Guid Id,
@@ -13,6 +13,7 @@ public sealed record BikeRequestResponse(
     string BikeName,
     string BikeInventoryNo,
     int BikeDailyPriceKop,
+    int Days,
     DateTimeOffset CreatedAt)
 {
     public static BikeRequestResponse FromModel(BikeRequestView view) => new(
@@ -24,5 +25,6 @@ public sealed record BikeRequestResponse(
         view.BikeName,
         view.BikeInventoryNo,
         view.BikeDailyPriceKop,
+        view.Days,
         view.CreatedAt);
 }

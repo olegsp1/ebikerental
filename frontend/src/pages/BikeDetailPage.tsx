@@ -14,6 +14,7 @@ export function BikeDetailPage() {
   const location = useLocation()
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null)
   const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null)
+  const [requestDays, setRequestDays] = useState('1')
   const [requestState, setRequestState] = useState<{
     bikeId: string
     tone: 'success' | 'error'
@@ -42,17 +43,18 @@ export function BikeDetailPage() {
   }, [lightboxPhotoId])
 
   const requestMutation = useMutation({
-    mutationFn: (bikeId: string) => bikeRequestsApi.create(bikeId),
-    onSuccess: (_request, bikeId) => {
+    mutationFn: ({ bikeId, days }: { bikeId: string; days: number }) =>
+      bikeRequestsApi.create(bikeId, days),
+    onSuccess: (_request, variables) => {
       setRequestState({
-        bikeId,
+        bikeId: variables.bikeId,
         tone: 'success',
-        text: 'Заявка подана. Администратор свяжется с вами.',
+        text: `Заявка на ${variables.days} сут. подана. Администратор свяжется с вами.`,
       })
     },
-    onError: (requestError, bikeId) => {
+    onError: (requestError, variables) => {
       setRequestState({
-        bikeId,
+        bikeId: variables.bikeId,
         tone: 'error',
         text:
           requestError instanceof Error
@@ -132,6 +134,13 @@ export function BikeDetailPage() {
   const currentRequestState =
     requestState?.bikeId === bike.id ? requestState : null
   const requestSubmitted = currentRequestState?.tone === 'success'
+  const parsedRequestDays = Number.parseInt(requestDays, 10)
+  const requestDaysCount =
+    Number.isFinite(parsedRequestDays) &&
+    parsedRequestDays >= 1 &&
+    parsedRequestDays <= 365
+      ? parsedRequestDays
+      : 0
 
   function handleBikeRequest() {
     if (!bike) {
@@ -144,7 +153,16 @@ export function BikeDetailPage() {
       return
     }
 
-    requestMutation.mutate(bike.id)
+    if (requestDaysCount === 0) {
+      setRequestState({
+        bikeId: bike.id,
+        tone: 'error',
+        text: 'Укажите количество дней аренды от 1 до 365.',
+      })
+      return
+    }
+
+    requestMutation.mutate({ bikeId: bike.id, days: requestDaysCount })
   }
 
   function openLightbox(photoId: string) {
@@ -240,6 +258,23 @@ export function BikeDetailPage() {
 
             {session?.role !== 'admin' && (
               <div className="bike-product__request">
+                <label className="bike-product__request-days">
+                  Количество дней аренды
+                  <input
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={requestDays}
+                    disabled={requestMutation.isPending || requestSubmitted}
+                    onChange={(event) => setRequestDays(event.target.value)}
+                  />
+                </label>
+                {requestDaysCount > 0 && (
+                  <p className="muted">
+                    Стоимость аренды: {formatRubles(bike.dailyPriceKop * requestDaysCount)}{' '}
+                    за {requestDaysCount} сут.
+                  </p>
+                )}
                 <button
                   className="button"
                   type="button"

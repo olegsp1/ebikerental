@@ -61,6 +61,9 @@
 - Apply the nullable-birth-date migration (allows customer registration without a
   birth date; the admin fills it in passport data) to an existing DB:
   `Get-Content -Raw db/migrations/20261226_make_user_birth_date_nullable.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the bike-request duration migration (adds `bike_requests.days` 1..365) to an
+  existing DB:
+  `Get-Content -Raw db/migrations/20261227_add_bike_request_days.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -378,8 +381,10 @@
 - `bike_photos` rows cascade-delete with their bike; `sort_order` controls gallery order
   (uploaded photos get the next value). The actual files are outside PostgreSQL and are
   not covered by DB backups.
-- `bike_requests` stores one row per `(user_id, bike_id)` with `created_at`; rows
-  cascade-delete with their bike, and a customer can submit only one request per bike.
+- `bike_requests` stores one row per `(user_id, bike_id)` with the requested rental
+  duration `days` (1..365) and `created_at`; rows cascade-delete with their bike, and a
+  customer can submit only one request per bike. The admin «Оформить» action opens
+  `/admin/rentals` prefilled from the request.
 - `batteries` stores `brand`, `name`, `compatible_models` (free text),
   `daily_price_kop` (daily rental surcharge), `value_kop` (replacement value in the
   act), `loss_penalty_kop` (penalty if the battery is lost) and `is_active`.

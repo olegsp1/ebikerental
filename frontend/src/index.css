@@ -1216,6 +1216,10 @@ textarea {
   gap: 0.55rem;
 }
 
+.bike-product__request-days {
+  max-width: 240px;
+}
+
 .bike-product__request .button {
   justify-self: start;
   min-width: 190px;

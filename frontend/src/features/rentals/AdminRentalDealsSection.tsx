@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { documentsApi } from '../../api/documents'
 import { passportApi } from '../../api/passport'
@@ -32,13 +32,35 @@ import type {
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000'
 
+interface RentalPrefillLocationState {
+  user?: AdminUser
+}
+
+function parsePrefillDays(value: string | null) {
+  const parsed = Number.parseInt(value ?? '', 10)
+  return Number.isFinite(parsed) && parsed >= 1 && parsed <= 365
+    ? String(parsed)
+    : '1'
+}
+
 export function AdminRentalDealsSection() {
   const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const prefillUserId = searchParams.get('userId')
+  const prefillBikeId = searchParams.get('bikeId')?.trim() ?? ''
+  const locationUser =
+    (location.state as RentalPrefillLocationState | null)?.user ?? null
+  const prefillStateUser =
+    prefillUserId && locationUser?.id === prefillUserId ? locationUser : null
+
   const [userSearch, setUserSearch] = useState('')
-  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null)
-  const [bikeId, setBikeId] = useState('')
+  const [selectedUserOverride, setSelectedUserOverride] = useState<
+    AdminUser | null | undefined
+  >(undefined)
+  const [bikeId, setBikeId] = useState(prefillBikeId)
   const [startDate, setStartDate] = useState(todayIsoDate)
-  const [days, setDays] = useState('1')
+  const [days, setDays] = useState(() => parsePrefillDays(searchParams.get('days')))
   const [batteryIds, setBatteryIds] = useState<string[]>([])
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
@@ -54,6 +76,26 @@ export function AdminRentalDealsSection() {
     queryKey: ['admin-users', userSearch],
     queryFn: () => documentsApi.searchUsers(userSearch),
   })
+
+  const prefillProfileQuery = useQuery({
+    queryKey: ['admin', 'passport', prefillUserId],
+    queryFn: () => passportApi.getForUser(prefillUserId!),
+    enabled: Boolean(prefillUserId) && !prefillStateUser,
+  })
+
+  const prefillProfile = prefillProfileQuery.data
+  const prefillUser =
+    prefillStateUser ??
+    (prefillUserId && prefillProfile
+      ? {
+          id: prefillProfile.userId,
+          phone: prefillProfile.phone,
+          fullName: prefillProfile.fullName,
+          email: prefillProfile.email,
+        }
+      : null)
+  const selectedUser =
+    selectedUserOverride !== undefined ? selectedUserOverride : prefillUser
 
   const selectedUserPassportQuery = useQuery({
     queryKey: ['admin', 'passport', selectedUser?.id],
@@ -335,7 +377,7 @@ export function AdminRentalDealsSection() {
                 const user = userOptions.find(
                   (candidate) => candidate.id === event.target.value,
                 )
-                setSelectedUser(user ?? null)
+                setSelectedUserOverride(user ?? null)
               }}
             >
               <option value="">Выберите клиента</option>

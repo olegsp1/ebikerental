@@ -7,5 +7,6 @@ export interface BikeRequest {
   bikeName: string
   bikeInventoryNo: string
   bikeDailyPriceKop: number
+  days: number
   createdAt: string
 }

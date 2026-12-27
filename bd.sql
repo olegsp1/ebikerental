@@ -176,6 +176,8 @@ CREATE TABLE bike_requests (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     uuid NOT NULL REFERENCES users(id),
     bike_id     uuid NOT NULL REFERENCES bikes(id) ON DELETE CASCADE,
+    days        integer NOT NULL DEFAULT 1
+                CONSTRAINT chk_bike_requests_days CHECK (days BETWEEN 1 AND 365),
     created_at  timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT uq_bike_requests_user_bike UNIQUE (user_id, bike_id)
 );

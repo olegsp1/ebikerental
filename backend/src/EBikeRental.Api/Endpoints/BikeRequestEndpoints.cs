@@ -52,7 +52,7 @@ public static class BikeRequestEndpoints
             try
             {
                 var created = await service.CreateAsync(
-                    new CreateBikeRequestCommand(userId, request.BikeId),
+                    new CreateBikeRequestCommand(userId, request.BikeId, request.Days),
                     cancellationToken);
 
                 return created is null

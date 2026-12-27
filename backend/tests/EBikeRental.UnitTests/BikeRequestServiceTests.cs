@@ -17,7 +17,7 @@ public sealed class BikeRequestServiceTests
         var service = new BikeRequestService(repository, new FixedTimeProvider(Now));
 
         var result = await service.CreateAsync(
-            new CreateBikeRequestCommand(repository.User.Id, repository.Bike.Id));
+            new CreateBikeRequestCommand(repository.User.Id, repository.Bike.Id, 5));
 
         Assert.NotNull(result);
         Assert.Equal(repository.User.Id, result!.UserId);
@@ -27,13 +27,35 @@ public sealed class BikeRequestServiceTests
         Assert.Equal("Elberg A-900", result.BikeName);
         Assert.Equal("INV-001", result.BikeInventoryNo);
         Assert.Equal(50_000, result.BikeDailyPriceKop);
+        Assert.Equal(5, result.Days);
         Assert.Equal(Now, result.CreatedAt);
 
         var saved = Assert.Single(repository.Requests);
         Assert.Equal(repository.User.Id, saved.UserId);
         Assert.Equal(repository.Bike.Id, saved.BikeId);
+        Assert.Equal(5, saved.Days);
         Assert.Equal(Now, saved.CreatedAt);
         Assert.True(repository.Saved);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(366)]
+    public async Task CreateAsync_RejectsInvalidRentalDays(int days)
+    {
+        var repository = new FakeBikeRequestRepository();
+        var service = new BikeRequestService(repository, new FixedTimeProvider(Now));
+
+        var exception = await Assert.ThrowsAsync<BikeRequestException>(() =>
+            service.CreateAsync(new CreateBikeRequestCommand(
+                repository.User.Id,
+                repository.Bike.Id,
+                days)));
+
+        Assert.Equal("invalid_days", exception.Code);
+        Assert.Equal(400, exception.StatusCode);
+        Assert.Empty(repository.Requests);
+        Assert.False(repository.Saved);
     }
 
     [Fact]
@@ -52,7 +74,8 @@ public sealed class BikeRequestServiceTests
         var exception = await Assert.ThrowsAsync<BikeRequestException>(() =>
             service.CreateAsync(new CreateBikeRequestCommand(
                 repository.User.Id,
-                repository.Bike.Id)));
+                repository.Bike.Id,
+                3)));
 
         Assert.Equal("already_exists", exception.Code);
         Assert.Equal(409, exception.StatusCode);
@@ -67,7 +90,7 @@ public sealed class BikeRequestServiceTests
         var service = new BikeRequestService(repository, new FixedTimeProvider(Now));
 
         var result = await service.CreateAsync(
-            new CreateBikeRequestCommand(repository.User.Id, Guid.NewGuid()));
+            new CreateBikeRequestCommand(repository.User.Id, Guid.NewGuid(), 3));
 
         Assert.Null(result);
         Assert.Empty(repository.Requests);
@@ -84,6 +107,7 @@ public sealed class BikeRequestServiceTests
             Id = Guid.NewGuid(),
             UserId = repository.User.Id,
             BikeId = repository.Bike.Id,
+            Days = 4,
             CreatedAt = createdAt,
             User = repository.User,
             Bike = repository.Bike
@@ -100,6 +124,7 @@ public sealed class BikeRequestServiceTests
         Assert.Equal("Elberg A-900", item.BikeName);
         Assert.Equal("INV-001", item.BikeInventoryNo);
         Assert.Equal(50_000, item.BikeDailyPriceKop);
+        Assert.Equal(4, item.Days);
         Assert.Equal(createdAt, item.CreatedAt);
     }
 

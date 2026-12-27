@@ -11,7 +11,7 @@ public sealed class BikeRequestException(string code, string message, int status
     public int StatusCode { get; } = statusCode;
 }
 
-public sealed record CreateBikeRequestCommand(Guid UserId, Guid BikeId);
+public sealed record CreateBikeRequestCommand(Guid UserId, Guid BikeId, int Days);
 
 public sealed record BikeRequestView(
     Guid Id,
@@ -22,6 +22,7 @@ public sealed record BikeRequestView(
     string BikeName,
     string BikeInventoryNo,
     int BikeDailyPriceKop,
+    int Days,
     DateTimeOffset CreatedAt);
 
 public interface IBikeRequestService
@@ -46,6 +47,14 @@ public sealed class BikeRequestService(
         CreateBikeRequestCommand command,
         CancellationToken cancellationToken = default)
     {
+        if (command.Days is < 1 or > 365)
+        {
+            throw new BikeRequestException(
+                "invalid_days",
+                "Количество дней аренды должно быть от 1 до 365.",
+                400);
+        }
+
         var user = await requests.GetUserAsync(command.UserId, cancellationToken);
         if (user is null || user.Status != UserStatus.Active)
         {
@@ -71,6 +80,7 @@ public sealed class BikeRequestService(
             Id = Guid.NewGuid(),
             UserId = user.Id,
             BikeId = bike.Id,
+            Days = command.Days,
             CreatedAt = clock.GetUtcNow()
         };
 
@@ -114,6 +124,7 @@ public sealed class BikeRequestService(
             bike.Name,
             bike.InventoryNo,
             bike.DailyPriceKop,
+            request.Days,
             request.CreatedAt);
 
     private static string BuildFullName(User user)

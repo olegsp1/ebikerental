@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { bikeRequestsApi } from '../../api/bikeRequests'
 import { formatRubles } from '../bikes/bikeDisplay'
@@ -56,8 +57,9 @@ export function AdminBikeRequestsSection() {
         <p className="eyebrow">Заявки на велосипеды</p>
         <h2>Все заявки клиентов</h2>
         <p className="muted">
-          Клиенты подают заявки со страницы велосипеда. Свяжитесь с клиентом и
-          оформите сделку аренды.
+          Клиенты подают заявки со страницы велосипеда. Нажмите «Оформить», чтобы
+          перейти в сделки аренды с уже заполненными клиентом, велосипедом и сроком
+          аренды.
         </p>
       </div>
 
@@ -89,13 +91,30 @@ export function AdminBikeRequestsSection() {
               </strong>
               <span className="muted">
                 {request.bikeName} · инв. № {request.bikeInventoryNo} ·{' '}
-                {formatRubles(request.bikeDailyPriceKop)} / день
+                {formatRubles(request.bikeDailyPriceKop)} / день · {request.days} сут. ·{' '}
+                {formatRubles(request.bikeDailyPriceKop * request.days)}
               </span>
             </div>
             <div className="bike-request-row__actions">
               <span className="muted bike-request-row__date">
                 {formatDateTime(request.createdAt)}
               </span>
+              <Link
+                className="button"
+                to={`/admin/rentals?userId=${encodeURIComponent(
+                  request.userId,
+                )}&bikeId=${encodeURIComponent(request.bikeId)}&days=${request.days}`}
+                state={{
+                  user: {
+                    id: request.userId,
+                    phone: request.userPhone,
+                    fullName: request.userFullName,
+                    email: null,
+                  },
+                }}
+              >
+                Оформить
+              </Link>
               <button
                 className="button button--danger"
                 type="button"
