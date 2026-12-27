@@ -1782,6 +1782,22 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
+.rental-passport-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--red);
+  border-left: 4px solid var(--red);
+  background: rgba(160, 0, 0, 0.16);
+}
+
+.rental-passport-warning p {
+  margin-top: 0.15rem;
+}
+
 .battery-picker {
   display: grid;
   gap: 0.6rem;

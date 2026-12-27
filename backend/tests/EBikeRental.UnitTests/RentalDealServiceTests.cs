@@ -90,11 +90,13 @@ public sealed class RentalDealServiceTests
     {
         var fixture = new Fixture();
         await fixture.CreateDealAsync(days: 7);
+        var firstData = fixture.ContractGenerator.LastData!;
         var firstRental = Assert.Single(fixture.Rentals.Rentals);
         firstRental.ContractDocument.Status = DocumentStatus.Signed;
         firstRental.ContractDocument.SignedAt = Now;
         firstRental.Status = RentalStatus.Finished;
         fixture.Bike.Status = BikeStatus.Available;
+        fixture.Clock.UtcNow = new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero);
 
         var result = await fixture.Service.CreateAsync(
             new CreateRentalDealCommand(
@@ -125,6 +127,12 @@ public sealed class RentalDealServiceTests
             fixture.Documents.CreatedFileNames[2],
             StringComparison.Ordinal);
 
+        var secondData = fixture.ContractGenerator.LastData!;
+        Assert.Equal(firstData.ContractNumber, secondData.ContractNumber);
+        Assert.Equal(firstData.ContractDate, secondData.ContractDate);
+        Assert.NotEqual(firstData.HandoverActNumber, secondData.HandoverActNumber);
+        Assert.NotEqual(firstData.ReturnActNumber, secondData.ReturnActNumber);
+
         var handover = Assert.Single(secondRental.Acts, act => act.ActType == ActType.Handover);
         handover.Document!.Status = DocumentStatus.Signed;
         handover.Document.SignedAt = Now;
@@ -134,6 +142,55 @@ public sealed class RentalDealServiceTests
         Assert.Equal("pending", refreshed!.PaymentStatus);
         Assert.Equal(1, fixture.TBank.InitCalls);
         Assert.Single(fixture.Rentals.Payments);
+    }
+
+    [Fact]
+    public async Task FinishAsync_OnRepeatRental_ReferencesOriginalFrameworkContract()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(
+            startDate: new DateOnly(2026, 12, 7),
+            days: 1);
+        var firstData = fixture.ContractGenerator.LastData!;
+        var firstRental = Assert.Single(fixture.Rentals.Rentals);
+        firstRental.ContractDocument.Status = DocumentStatus.Signed;
+        firstRental.ContractDocument.SignedAt = Now;
+        firstRental.Status = RentalStatus.Finished;
+        fixture.Bike.Status = BikeStatus.Available;
+
+        fixture.Clock.UtcNow = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero);
+        var second = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 20),
+                Days: 3),
+            null,
+            null);
+
+        Assert.NotNull(second);
+        var secondRental = fixture.Rentals.Rentals[1];
+        var handoverData = fixture.ContractGenerator.LastData!;
+        Assert.Equal(firstData.ContractNumber, handoverData.ContractNumber);
+        Assert.Equal(firstData.ContractDate, handoverData.ContractDate);
+
+        var finished = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                secondRental.Id,
+                new DateOnly(2026, 12, 20),
+                new TimeOnly(12, 0),
+                "Без повреждений",
+                "Нет"),
+            null,
+            null);
+
+        Assert.NotNull(finished);
+        var returnData = fixture.ContractGenerator.LastData!;
+        Assert.Equal("return", fixture.ContractGenerator.Calls[^1]);
+        Assert.Equal(firstData.ContractNumber, returnData.ContractNumber);
+        Assert.Equal(firstData.ContractDate, returnData.ContractDate);
+        Assert.NotEqual(firstData.ReturnActNumber, returnData.ReturnActNumber);
+        Assert.NotEqual(firstData.HandoverActNumber, handoverData.HandoverActNumber);
     }
 
     [Fact]
@@ -1458,6 +1515,7 @@ public sealed class RentalDealServiceTests
             Rentals.Users.Add(User);
             Rentals.Bikes.Add(Bike);
 
+            Clock = new FixedTimeProvider(currentTime);
             Service = new RentalDealService(
                 Rentals,
                 Batteries,
@@ -1470,11 +1528,12 @@ public sealed class RentalDealServiceTests
                 {
                     SettlementRequisites = "Р/с 40817810000000000000, Т-Банк"
                 },
-                new FixedTimeProvider(currentTime));
+                Clock);
         }
 
         public User User { get; }
         public Bike Bike { get; }
+        public FixedTimeProvider Clock { get; }
         public FakeRentalRepository Rentals { get; } = new();
         public FakeBatteryRepository Batteries { get; } = new();
         public FakeDocumentSigningService Documents { get; } = new();
@@ -1666,7 +1725,9 @@ public sealed class RentalDealServiceTests
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public DateTimeOffset UtcNow { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     private sealed class FakeBatteryRepository : IBatteryRepository
@@ -1801,6 +1862,14 @@ public sealed class RentalDealServiceTests
 
             return Task.FromResult(rental);
         }
+
+        public Task<Rental?> GetFirstRentalByContractDocumentAsync(
+            Guid contractDocumentId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Rentals
+                .Where(rental => rental.ContractDocumentId == contractDocumentId)
+                .OrderBy(rental => rental.StartedAt)
+                .FirstOrDefault());
 
         public Task<IReadOnlyList<Rental>> GetRentalsAsync(
             CancellationToken cancellationToken = default)

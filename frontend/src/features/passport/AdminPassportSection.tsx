@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { passportApi } from '../../api/passport'
 import type { AdminUser } from '../../types/document'
@@ -21,14 +22,47 @@ const emptyForm: SavePassportDataPayload = {
 
 const today = new Date().toISOString().slice(0, 10)
 
+interface PassportLocationState {
+  user?: AdminUser
+}
+
 export function AdminPassportSection() {
+  const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const requestedUserId = searchParams.get('userId')
+  const locationUser = (location.state as PassportLocationState | null)?.user ?? null
+  const requestedUserFromState =
+    requestedUserId && locationUser?.id === requestedUserId ? locationUser : null
+
   const [userSearch, setUserSearch] = useState('')
-  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null)
+  const [selectedUserOverride, setSelectedUserOverride] = useState<
+    AdminUser | null | undefined
+  >(undefined)
 
   const usersQuery = useQuery({
     queryKey: ['admin-users', userSearch],
     queryFn: () => passportApi.searchUsers(userSearch),
   })
+
+  const requestedProfileQuery = useQuery({
+    queryKey: ['admin', 'passport', requestedUserId],
+    queryFn: () => passportApi.getForUser(requestedUserId!),
+    enabled: Boolean(requestedUserId) && !requestedUserFromState,
+  })
+
+  const requestedProfile = requestedProfileQuery.data
+  const requestedUser =
+    requestedUserFromState ??
+    (requestedUserId && requestedProfile
+      ? {
+          id: requestedProfile.userId,
+          phone: requestedProfile.phone,
+          fullName: requestedProfile.fullName,
+          email: requestedProfile.email,
+        }
+      : null)
+  const selectedUser =
+    selectedUserOverride !== undefined ? selectedUserOverride : requestedUser
 
   const users = usersQuery.data ?? []
   const userOptions =
@@ -74,7 +108,7 @@ export function AdminPassportSection() {
                 const user = userOptions.find(
                   (candidate) => candidate.id === event.target.value,
                 )
-                setSelectedUser(user ?? null)
+                setSelectedUserOverride(user ?? null)
               }}
             >
               <option value="">Выберите пользователя</option>

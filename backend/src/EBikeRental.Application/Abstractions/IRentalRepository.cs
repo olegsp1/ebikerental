@@ -32,6 +32,10 @@ public interface IRentalRepository
 
     Task<Rental?> GetRentalAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<Rental?> GetFirstRentalByContractDocumentAsync(
+        Guid contractDocumentId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Rental>> GetRentalsAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Rental>> GetRentalsForUserAsync(

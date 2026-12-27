@@ -167,7 +167,6 @@ public sealed class RentalDealService(
 
         var now = clock.GetUtcNow();
         var rentalId = Guid.NewGuid();
-        var contractNumber = BuildContractNumber(rentalId, now);
 
         var rental = new Rental
         {
@@ -200,18 +199,23 @@ public sealed class RentalDealService(
             });
         }
 
-        var documentData = BuildDocumentData(
-            rental,
-            user,
-            bike,
-            passport,
-            contractNumber);
-
         var previousContract = await documents.GetLatestSignedDocumentAsync(
             user.Id,
             DocumentKind.RentalContract,
             cancellationToken);
         var needsContract = previousContract is null;
+        var frameworkContract = previousContract is not null
+            ? await ResolveFrameworkContractReferenceAsync(
+                previousContract.Document.Id,
+                rental,
+                cancellationToken)
+            : BuildFrameworkContractReference(rental);
+        var documentData = BuildDocumentData(
+            rental,
+            user,
+            bike,
+            passport,
+            frameworkContract);
         var frameworkContent = needsContract
             ? await contractGenerator.RenderFrameworkContractAsync(documentData, cancellationToken)
             : null;
@@ -237,7 +241,7 @@ public sealed class RentalDealService(
                     new CreateDraftSignableDocumentCommand(
                         user.Id,
                         DocumentKind.RentalContract,
-                        $"framework-contract-{contractNumber}.pdf",
+                        $"framework-contract-{documentData.ContractNumber}.pdf",
                         frameworkContent!),
                     cancellationToken);
 
@@ -482,7 +486,10 @@ public sealed class RentalDealService(
         var amountKop = failedPayment.AmountKop > 0
             ? failedPayment.AmountKop
             : CalculatePeriodAmount(rental);
-        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var contractNumber = (await ResolveFrameworkContractReferenceAsync(
+            rental.ContractDocumentId,
+            rental,
+            cancellationToken)).Number;
         var now = clock.GetUtcNow();
         var payment = new Payment
         {
@@ -704,7 +711,10 @@ public sealed class RentalDealService(
 
         var passport = await passports.GetPassportDataAsync(rental.UserId, cancellationToken);
         var now = clock.GetUtcNow();
-        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var frameworkContract = await ResolveFrameworkContractReferenceAsync(
+            rental.ContractDocumentId,
+            rental,
+            cancellationToken);
         var returnData = new ReturnActData(
             command.ActualReturnDate,
             command.ActualReturnTime,
@@ -716,7 +726,7 @@ public sealed class RentalDealService(
             rental.User,
             rental.Bike,
             passport,
-            contractNumber,
+            frameworkContract,
             returnData);
         var returnContent = await contractGenerator.RenderReturnActAsync(
             documentData,
@@ -1030,7 +1040,10 @@ public sealed class RentalDealService(
         var periodStart = rental.StartDate;
         var periodEnd = periodStart.AddDays(rental.TermDays - 1);
         var amountKop = CalculatePeriodAmount(rental);
-        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var contractNumber = (await ResolveFrameworkContractReferenceAsync(
+            rental.ContractDocumentId,
+            rental,
+            cancellationToken)).Number;
         var payment = new Payment
         {
             Id = Guid.NewGuid(),
@@ -1354,7 +1367,10 @@ public sealed class RentalDealService(
         CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var contractNumber = BuildContractNumber(rental.Id, rental.StartedAt);
+        var contractNumber = (await ResolveFrameworkContractReferenceAsync(
+            rental.ContractDocumentId,
+            rental,
+            cancellationToken)).Number;
         var payment = new Payment
         {
             Id = Guid.NewGuid(),
@@ -1422,11 +1438,12 @@ public sealed class RentalDealService(
         User user,
         Bike bike,
         PassportData? passport,
-        string contractNumber,
+        FrameworkContractReference frameworkContract,
         ReturnActData? returnAct = null)
     {
         var periodStart = rental.StartDate;
         var periodEnd = periodStart.AddDays(rental.TermDays - 1);
+        var rentalDocumentNumber = BuildContractNumber(rental.Id, rental.StartedAt);
         var batteries = rental.Batteries
             .OrderBy(battery => battery.Brand, StringComparer.OrdinalIgnoreCase)
             .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
@@ -1440,10 +1457,10 @@ public sealed class RentalDealService(
             .ToList();
 
         return new RentalDocumentData(
-            ContractNumber: contractNumber,
-            HandoverActNumber: BuildHandoverActNumber(contractNumber),
-            ReturnActNumber: BuildReturnActNumber(contractNumber),
-            ContractDate: DateOnly.FromDateTime(GetBusinessTime(rental.StartedAt).DateTime),
+            ContractNumber: frameworkContract.Number,
+            HandoverActNumber: BuildHandoverActNumber(rentalDocumentNumber),
+            ReturnActNumber: BuildReturnActNumber(rentalDocumentNumber),
+            ContractDate: frameworkContract.Date,
             RentalId: rental.Id,
             CustomerId: user.Id,
             CustomerFullName: BuildFullName(user),
@@ -1602,6 +1619,27 @@ public sealed class RentalDealService(
     private string BuildContractNumber(Guid rentalId, DateTimeOffset now)
         => $"ДП-{GetBusinessTime(now):yyyyMMdd}-{rentalId.ToString("N")[..8].ToUpperInvariant()}";
 
+    private FrameworkContractReference BuildFrameworkContractReference(Rental rental)
+        => new(
+            BuildContractNumber(rental.Id, rental.StartedAt),
+            DateOnly.FromDateTime(GetBusinessTime(rental.StartedAt).DateTime));
+
+    private async Task<FrameworkContractReference> ResolveFrameworkContractReferenceAsync(
+        Guid contractDocumentId,
+        Rental fallbackRental,
+        CancellationToken cancellationToken)
+    {
+        if (contractDocumentId == Guid.Empty)
+        {
+            return BuildFrameworkContractReference(fallbackRental);
+        }
+
+        var sourceRental = await rentals.GetFirstRentalByContractDocumentAsync(
+            contractDocumentId,
+            cancellationToken);
+        return BuildFrameworkContractReference(sourceRental ?? fallbackRental);
+    }
+
     private DateOnly GetBusinessToday()
         => DateOnly.FromDateTime(GetBusinessTime(clock.GetUtcNow()).DateTime);
 
@@ -1619,4 +1657,6 @@ public sealed class RentalDealService(
             " ",
             new[] { user.LastName, user.FirstName, user.MiddleName }
                 .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    private sealed record FrameworkContractReference(string Number, DateOnly Date);
 }

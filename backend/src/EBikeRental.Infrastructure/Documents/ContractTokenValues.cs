@@ -105,6 +105,7 @@ internal static class ContractTokenValues
         {
             ["НОМЕР_АКТА"] = data.ReturnActNumber,
             ["НОМЕР_РАМОЧНОГО_ДОГОВОРА"] = data.ContractNumber,
+            ["ДАТА_РАМОЧНОГО_ДОГОВОРА"] = FormatDate(data.ContractDate),
             ["ДАТА_ДОГОВОРА"] = FormatDate(data.ContractDate),
             ["ГОРОД"] = "Чебоксары",
             ["ДАТА_АКТА"] = FormatDate(

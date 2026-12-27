@@ -67,6 +67,15 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
                 .ThenInclude(act => act.Document)
             .FirstOrDefaultAsync(rental => rental.Id == id, cancellationToken);
 
+    public Task<Rental?> GetFirstRentalByContractDocumentAsync(
+        Guid contractDocumentId,
+        CancellationToken cancellationToken = default)
+        => db.Rentals
+            .AsNoTracking()
+            .Where(rental => rental.ContractDocumentId == contractDocumentId)
+            .OrderBy(rental => rental.StartedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Rental>> GetRentalsAsync(
         CancellationToken cancellationToken = default)
         => await db.Rentals

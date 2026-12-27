@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { documentsApi } from '../../api/documents'
+import { passportApi } from '../../api/passport'
 import { rentalsApi } from '../../api/rentals'
 import { formatRubles } from '../bikes/bikeDisplay'
 import { useAdminBikes } from '../bikes/useBikes'
@@ -17,6 +19,7 @@ import {
   returnStatusLabel,
   signingStatusKey,
   signingStatusLabel,
+  sortRentalDealsByStatus,
   statusBadgeClass,
   todayIsoDate,
 } from './rentalDisplay'
@@ -52,6 +55,12 @@ export function AdminRentalDealsSection() {
     queryFn: () => documentsApi.searchUsers(userSearch),
   })
 
+  const selectedUserPassportQuery = useQuery({
+    queryKey: ['admin', 'passport', selectedUser?.id],
+    queryFn: () => passportApi.getForUser(selectedUser!.id),
+    enabled: selectedUser !== null,
+  })
+
   const bikesQuery = useAdminBikes(true)
   const batteriesQuery = useActiveBatteries(true)
 
@@ -76,12 +85,19 @@ export function AdminRentalDealsSection() {
   const lastDealView = lastDeal
     ? dealsQuery.data?.find((deal) => deal.id === lastDeal.id) ?? lastDeal
     : null
+  const sortedDeals = sortRentalDealsByStatus(dealsQuery.data ?? [])
 
   const users = usersQuery.data ?? []
   const userOptions =
     selectedUser && !users.some((user) => user.id === selectedUser.id)
       ? [selectedUser, ...users]
       : users
+  const requiredPassportUser =
+    selectedUser &&
+    selectedUserPassportQuery.data &&
+    !selectedUserPassportQuery.data.hasPassportData
+      ? selectedUser
+      : null
 
   const bikes = (bikesQuery.data ?? []).filter(
     (bike) => bike.status === 'available' || bike.id === bikeId,
@@ -417,6 +433,26 @@ export function AdminRentalDealsSection() {
           </fieldset>
         </div>
 
+        {requiredPassportUser && (
+          <div className="rental-passport-warning" role="alert">
+            <div>
+              <strong>Паспортные данные не заполнены</strong>
+              <p className="muted">
+                У клиента {requiredPassportUser.fullName || requiredPassportUser.phone} не
+                заполнены дата рождения и паспортные данные. Заполните их перед
+                формированием договора.
+              </p>
+            </div>
+            <Link
+              className="button"
+              to={`/admin/passport?userId=${encodeURIComponent(requiredPassportUser.id)}`}
+              state={{ user: requiredPassportUser }}
+            >
+              Перейти к заполнению
+            </Link>
+          </div>
+        )}
+
         {selectedBike && daysCount > 0 && (
           <p className="rental-total">
             Стоимость периода: <strong>{formatRubles(totalPreviewKop)}</strong> ·{' '}
@@ -499,7 +535,7 @@ export function AdminRentalDealsSection() {
       {dealsQuery.data?.length === 0 && <p className="muted">Сделок пока нет.</p>}
 
       <div className="rental-deal-list">
-        {dealsQuery.data?.map((deal) => {
+        {sortedDeals.map((deal) => {
           const hasContract =
             Boolean(deal.documentId) && deal.documentId !== EMPTY_GUID
           const canCancel =

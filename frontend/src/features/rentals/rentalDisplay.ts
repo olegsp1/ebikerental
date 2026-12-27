@@ -29,6 +29,28 @@ export const documentStatusLabels: Record<string, string> = {
   missing: 'Нет документа',
 }
 
+export const dealStatusSortOrder: Record<string, number> = {
+  active: 0,
+  disputed: 1,
+  finished: 2,
+  completed: 2,
+  cancelled: 3,
+}
+
+export function sortRentalDealsByStatus(deals: RentalDeal[]): RentalDeal[] {
+  return [...deals].sort((left, right) => {
+    const statusDiff =
+      (dealStatusSortOrder[left.status] ?? Number.MAX_SAFE_INTEGER) -
+      (dealStatusSortOrder[right.status] ?? Number.MAX_SAFE_INTEGER)
+
+    if (statusDiff !== 0) {
+      return statusDiff
+    }
+
+    return Date.parse(right.createdAt) - Date.parse(left.createdAt)
+  })
+}
+
 export function dealStatusLabel(status: RentalDealStatus): string {
   return dealStatusLabels[status] ?? status
 }
