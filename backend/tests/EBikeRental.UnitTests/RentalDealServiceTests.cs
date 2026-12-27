@@ -499,6 +499,184 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
+    public async Task PaymentNotification_LinksCardFromAuthorizedNotification()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+
+        var handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: "payment-1",
+                OrderId: payment.Id.ToString("N"),
+                Status: "AUTHORIZED",
+                Success: true,
+                RebillId: "rebill-notification",
+                Pan: "2200******1234",
+                CardId: "card-1",
+                CardType: "0"));
+
+        Assert.True(handled);
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal("rebill-notification", method.Token);
+        Assert.Equal("2200******1234", method.CardMask);
+        Assert.Equal(method.Id, payment.MethodId);
+
+        var pendingView = Assert.Single(await fixture.Service.GetAllAsync());
+        Assert.False(pendingView.CardLinked);
+
+        handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: "payment-1",
+                OrderId: payment.Id.ToString("N"),
+                Status: "CONFIRMED",
+                Success: true));
+
+        Assert.True(handled);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.Equal(new DateOnly(2026, 12, 24), rental.NextPaymentDue);
+        var view = Assert.Single(await fixture.Service.GetAllAsync());
+        Assert.True(view.CardLinked);
+        Assert.Equal("2200******1234", view.CardMask);
+        Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal(0, fixture.TBank.GetCardsCalls);
+    }
+
+    [Fact]
+    public async Task PaymentNotification_ConfirmedRenewalExtendsRental()
+    {
+        var fixture = new Fixture();
+        var (rental, _, method) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.TBank.ChargeResult = new TBankPaymentState(
+            "payment-1",
+            "PENDING",
+            Confirmed: false,
+            Failed: false);
+        await fixture.Service.ProcessDueRenewalsAsync();
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Pending, renewal.Status);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+
+        var handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: "payment-1",
+                OrderId: renewal.Id.ToString("N"),
+                Status: "CONFIRMED",
+                Success: true));
+
+        Assert.True(handled);
+        Assert.Equal(PaymentStatus.Succeeded, renewal.Status);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+        Assert.Equal(method.Id, renewal.MethodId);
+        Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal(0, fixture.TBank.GetCardsCalls);
+        var view = Assert.Single(await fixture.Service.GetAllAsync());
+        Assert.True(view.CardLinked);
+        Assert.Equal(new DateOnly(2026, 12, 7), view.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 13), view.PeriodEnd);
+    }
+
+    [Fact]
+    public async Task PaymentNotification_RejectedMarksPaymentFailedAndKeepsRentalActive()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 7);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+
+        var handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: "payment-1",
+                OrderId: payment.Id.ToString("N"),
+                Status: "REJECTED",
+                Success: true));
+
+        Assert.True(handled);
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WhenStateHasNoRebillId_FallsBackToSavedCards()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+        fixture.TBank.Cards.Add(new TBankCard(
+            "card-1",
+            "rebill-list",
+            "2200******1234",
+            "A",
+            "0"));
+        fixture.TBank.Cards.Add(new TBankCard(
+            "card-2",
+            "rebill-deleted",
+            "1111******0000",
+            "D",
+            "0"));
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false);
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.Equal(1, fixture.TBank.GetCardsCalls);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal("rebill-list", method.Token);
+        Assert.Equal("2200******1234", method.CardMask);
+        Assert.Equal(method.Id, payment.MethodId);
+        Assert.True(result!.CardLinked);
+        Assert.Equal("2200******1234", result.CardMask);
+        Assert.Equal(new DateOnly(2026, 12, 24), result.NextPaymentDue);
+    }
+
+    [Fact]
+    public async Task RefreshPendingAsync_RepairsSucceededPaymentWithoutLinkedCard()
+    {
+        var fixture = new Fixture();
+        var (rental, payment, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 12, 10),
+            termDays: 14,
+            withPaymentMethod: false);
+        fixture.TBank.Cards.Add(new TBankCard(
+            "card-1",
+            "rebill-repair",
+            "2200******1234",
+            "A",
+            "0"));
+
+        var refresh = await fixture.Service.RefreshPendingAsync();
+
+        Assert.Equal(1, refresh.Checked);
+        Assert.Equal(1, fixture.TBank.GetCardsCalls);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.NotNull(payment.MethodId);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal("rebill-repair", method.Token);
+        var view = Assert.Single(await fixture.Service.GetAllAsync());
+        Assert.Equal(rental.Id, view.Id);
+        Assert.True(view.CardLinked);
+        Assert.Equal("2200******1234", view.CardMask);
+    }
+
+    [Fact]
     public async Task RefreshAsync_OnFailedInitialPayment_KeepsRentalActiveForRetry()
     {
         var fixture = new Fixture();
@@ -1684,8 +1862,13 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<Guid>>(Payments
                 .Where(payment =>
-                    payment.Status == PaymentStatus.Pending &&
-                    payment.ProviderTxId != null)
+                    (payment.Status == PaymentStatus.Pending &&
+                     payment.ProviderTxId != null) ||
+                    (payment.Status == PaymentStatus.Succeeded &&
+                     payment.MethodId == null &&
+                     Rentals.Any(rental =>
+                         rental.Id == payment.RentalId &&
+                         rental.Status == RentalStatus.Active)))
                 .Select(payment => payment.RentalId)
                 .Distinct()
                 .Take(limit)
@@ -1990,6 +2173,8 @@ public sealed class RentalDealServiceTests
         public int ChargeCalls => ChargeRequests.Count;
         public TBankPaymentState? State { get; set; }
         public TBankPaymentState? ChargeResult { get; set; }
+        public List<TBankCard> Cards { get; } = [];
+        public int GetCardsCalls { get; private set; }
 
         public Task<TBankPaymentSession> InitAsync(
             TBankInitRequest request,
@@ -2020,5 +2205,16 @@ public sealed class RentalDealServiceTests
                 Failed: false,
                 RebillId: request.RebillId));
         }
+
+        public Task<IReadOnlyList<TBankCard>> GetCardsAsync(
+            string customerKey,
+            CancellationToken cancellationToken = default)
+        {
+            GetCardsCalls++;
+            return Task.FromResult<IReadOnlyList<TBankCard>>(Cards.ToList());
+        }
+
+        public bool VerifyNotificationToken(IReadOnlyDictionary<string, object?> parameters)
+            => true;
     }
 }

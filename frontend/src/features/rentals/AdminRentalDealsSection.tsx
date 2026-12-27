@@ -58,7 +58,24 @@ export function AdminRentalDealsSection() {
   const dealsQuery = useQuery({
     queryKey: ['admin-rental-deals'],
     queryFn: rentalsApi.list,
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (deal) =>
+          deal.status === 'active' &&
+          (deal.paymentStatus === 'pending' ||
+            deal.paymentStatus === 'missing' ||
+            deal.documentStatus === 'pending' ||
+            deal.handoverDocumentStatus === 'pending' ||
+            deal.returnDocumentStatus === 'pending' ||
+            (deal.paymentStatus === 'succeeded' && !deal.cardLinked)),
+      )
+        ? 5000
+        : false,
   })
+
+  const lastDealView = lastDeal
+    ? dealsQuery.data?.find((deal) => deal.id === lastDeal.id) ?? lastDeal
+    : null
 
   const users = usersQuery.data ?? []
   const userOptions =
@@ -456,11 +473,11 @@ export function AdminRentalDealsSection() {
         )}
       </form>
 
-      {lastDeal && (
+      {lastDealView && (
         <div className="panel rental-payment-card">
           <RentalPaymentPanel
-            deal={lastDeal}
-            onRetryPayment={() => retryPaymentMutation.mutate(lastDeal.id)}
+            deal={lastDealView}
+            onRetryPayment={() => retryPaymentMutation.mutate(lastDealView.id)}
             retrying={retryPaymentMutation.isPending}
           />
         </div>

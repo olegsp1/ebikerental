@@ -140,8 +140,11 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         => await db.Payments
             .AsNoTracking()
             .Where(payment =>
-                payment.Status == PaymentStatus.Pending &&
-                payment.ProviderTxId != null)
+                (payment.Status == PaymentStatus.Pending &&
+                 payment.ProviderTxId != null) ||
+                (payment.Status == PaymentStatus.Succeeded &&
+                 payment.MethodId == null &&
+                 payment.Rental.Status == RentalStatus.Active))
             .OrderBy(payment => payment.CreatedAt)
             .Select(payment => payment.RentalId)
             .Distinct()

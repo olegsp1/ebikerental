@@ -16,6 +16,19 @@ public interface ITBankClient
     Task<TBankPaymentState> ChargeAsync(
         TBankChargeRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns cards saved for the customer key. Used as a fallback when polling
+    /// <c>GetState</c> confirms a payment without returning the saved-card token.
+    /// </summary>
+    Task<IReadOnlyList<TBankCard>> GetCardsAsync(
+        string customerKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates the token of an incoming T-Bank HTTP notification.
+    /// </summary>
+    bool VerifyNotificationToken(IReadOnlyDictionary<string, object?> parameters);
 }
 
 public sealed record TBankInitRequest(
@@ -44,6 +57,23 @@ public sealed record TBankPaymentState(
     string? CardMask = null,
     string? CardBrand = null,
     string? CardId = null);
+
+public sealed record TBankCard(
+    string CardId,
+    string? RebillId,
+    string? Pan,
+    string? Status,
+    string? CardType = null);
+
+public sealed record TBankPaymentNotification(
+    string? PaymentId,
+    string? OrderId,
+    string? Status,
+    bool Success,
+    string? RebillId = null,
+    string? Pan = null,
+    string? CardId = null,
+    string? CardType = null);
 
 public sealed class TBankException(string message, Exception? innerException = null)
     : Exception(message, innerException);

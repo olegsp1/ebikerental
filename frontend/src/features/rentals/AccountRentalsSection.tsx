@@ -17,6 +17,19 @@ export function AccountRentalsSection() {
   const dealsQuery = useQuery({
     queryKey: ['my-rental-deals'],
     queryFn: rentalsApi.myDeals,
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (deal) =>
+          deal.status === 'active' &&
+          (deal.paymentStatus === 'pending' ||
+            deal.paymentStatus === 'missing' ||
+            deal.documentStatus === 'pending' ||
+            deal.handoverDocumentStatus === 'pending' ||
+            deal.returnDocumentStatus === 'pending' ||
+            (deal.paymentStatus === 'succeeded' && !deal.cardLinked)),
+      )
+        ? 5000
+        : false,
   })
 
   const retryPaymentMutation = useMutation({

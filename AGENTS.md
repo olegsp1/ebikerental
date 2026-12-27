@@ -232,14 +232,30 @@
   are not implemented).
 - T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
   Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
-  terminal password. T-Bank `GetState` returns `RebillId` but may omit `Pan`/`CardType`,
-  so `RentalDealView.CardLinked` is derived from a saved payment method token rather
-  than from `CardMask`; the UI must use `cardLinked` to decide whether a card is linked. `TBank:SandboxEmulator=true` is Development-only: `Init` returns a
-  link to the dev payment page `GET /api/dev/payments/{orderId}` (base URL from
+  terminal password. T-Bank `GetState` may confirm a payment without returning
+  `RebillId`/`Pan`/`CardType`; the initial/retry-initial `Init` sends `Recurrent=Y` +
+  `CustomerKey` so the `RebillId` arrives in the `AUTHORIZED` notification. After a
+  confirmed payment without a saved token the service also falls back to
+  `GetCardList` by `CustomerKey` (active `A` cards only; poller retries on later
+  ticks). `POST /api/payments/tbank/notification` is the public notification endpoint:
+  it validates the notification token (excluding `Token`/`Data`/`Receipt`), applies
+  `AUTHORIZED`/`CONFIRMED`/failed statuses and answers `200 OK`. Configure
+  `TBank:NotificationUrl` to the public HTTPS endpoint
+  `https://<public-host>/api/payments/tbank/notification` (T-Bank calls port 443);
+  recurring/autopayments must be enabled for the terminal by T-Bank. On the test
+  environment use `TBank:BaseUrl=https://rest-api-test.tinkoff.ru/v2`, a production
+  terminal without the `DEMO` prefix, a whitelisted IP and the current test cards.
+  `RentalDealView.CardLinked` is derived from the saved payment method token of the
+  latest succeeded payment (not from `CardMask`); the UI must use `cardLinked` to
+  decide whether a card is linked and show «Карта привязана» without a mask.
+  `TBank:SandboxEmulator=true` is Development-only: `Init` returns a link to the dev
+  payment page `GET /api/dev/payments/{orderId}` (base URL from
   `TBank:EmulatorPaymentUrlBase`), which confirms via
   `POST /api/dev/payments/{orderId}/pay`, and sandbox `Charge` confirms saved cards
   automatically. The dev-only `POST .../{id}/confirm` emulates confirmation from the
-  admin UI. Payment and signing statuses are polled, not webhook-driven.
+  admin UI. Signing statuses are polled; payment statuses are updated by notifications
+  and by the background/on-demand polling. The frontend rental lists poll every 5s
+  while a deal waits for documents, payment, or the saved card link.
 - Contract rendering: `ContractDocumentGenerator` renders the embedded
   `Documents/framework-contract-template.html`, `handover-act-template.html` and
   `return-act-template.html` with `ContractTokenValues` and converts each result to PDF

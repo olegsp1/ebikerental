@@ -1,6 +1,9 @@
+using System.Globalization;
+using System.Text.Json;
 using EBikeRental.Api.Contracts;
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Payments;
+using EBikeRental.Application.Rentals;
 
 namespace EBikeRental.Api.Endpoints;
 
@@ -128,7 +131,125 @@ public static class PaymentEndpoints
         .ProducesProblem(StatusCodes.Status502BadGateway)
         .Produces(StatusCodes.Status404NotFound);
 
+        // Public T-Bank HTTP notification endpoint. T-Bank calls it with a signed
+        // JSON body; the token is validated against the terminal password.
+        var tbank = app.MapGroup("/api/payments/tbank")
+            .WithTags("Payments: T-Bank");
+
+        tbank.MapPost("/notification", async (
+            HttpRequest request,
+            ITBankClient tbankClient,
+            IRentalDealService rentalService,
+            CancellationToken cancellationToken) =>
+        {
+            JsonDocument document;
+            try
+            {
+                document = await JsonDocument.ParseAsync(
+                    request.Body,
+                    cancellationToken: cancellationToken);
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest();
+            }
+
+            using (document)
+            {
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    return Results.BadRequest();
+                }
+
+                var parameters = new Dictionary<string, object?>(
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (var property in root.EnumerateObject())
+                {
+                    if (string.Equals(property.Name, "Data", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(property.Name, "Receipt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    object? value = property.Value.ValueKind switch
+                    {
+                        JsonValueKind.String => property.Value.GetString(),
+                        JsonValueKind.Number => property.Value.GetRawText(),
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => null
+                    };
+
+                    if (value is not null)
+                    {
+                        parameters[property.Name] = value;
+                    }
+                }
+
+                if (!tbankClient.VerifyNotificationToken(parameters))
+                {
+                    return Results.Unauthorized();
+                }
+
+                await rentalService.ProcessPaymentNotificationAsync(
+                    new TBankPaymentNotification(
+                        PaymentId: ReadString(parameters, "PaymentId"),
+                        OrderId: ReadString(parameters, "OrderId"),
+                        Status: ReadString(parameters, "Status"),
+                        Success: ReadBool(parameters, "Success"),
+                        RebillId: ReadString(parameters, "RebillId"),
+                        Pan: ReadString(parameters, "Pan"),
+                        CardId: ReadString(parameters, "CardId"),
+                        CardType: ReadString(parameters, "CardType")),
+                    cancellationToken);
+
+                return Results.Text("OK", "text/plain");
+            }
+        })
+        .WithName("TBankPaymentNotification")
+        .Produces<string>()
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status401Unauthorized);
+
         return app;
+    }
+
+    private static string? ReadString(
+        IReadOnlyDictionary<string, object?> parameters,
+        string name)
+    {
+        if (!parameters.TryGetValue(name, out var value) || value is null)
+        {
+            return null;
+        }
+
+        return value switch
+        {
+            string text => text,
+            bool flag => flag ? "true" : "false",
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture)
+        };
+    }
+
+    private static bool ReadBool(
+        IReadOnlyDictionary<string, object?> parameters,
+        string name)
+    {
+        if (!parameters.TryGetValue(name, out var value) || value is null)
+        {
+            return false;
+        }
+
+        return value switch
+        {
+            bool flag => flag,
+            string text => bool.TryParse(text, out var parsed)
+                ? parsed
+                : string.Equals(text, "1", StringComparison.Ordinal),
+            _ => false
+        };
     }
 
     private static IResult Error(PaymentException exception)

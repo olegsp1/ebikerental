@@ -188,6 +188,117 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             root);
     }
 
+    public async Task<IReadOnlyList<TBankCard>> GetCardsAsync(
+        string customerKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (options.SandboxEmulator || string.IsNullOrWhiteSpace(customerKey))
+        {
+            return [];
+        }
+
+        EnsureConfigured();
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["TerminalKey"] = options.TerminalKey,
+            ["CustomerKey"] = customerKey
+        };
+
+        payload["Token"] = TBankToken.Compute(payload, options.Password);
+
+        using var response = await http.PostAsync(
+            Url("GetCardList"),
+            JsonContent.Create(payload),
+            cancellationToken);
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        EnsureHttpSuccess(response, "GetCardList", body);
+
+        using var json = ParseJson(body);
+        var root = json.RootElement;
+
+        if (root.ValueKind == JsonValueKind.Object &&
+            TryGetProperty(root, "Success", out var successValue) &&
+            successValue.ValueKind == JsonValueKind.False)
+        {
+            EnsureProviderSuccess(root, "GetCardList");
+        }
+
+        var cards = new List<TBankCard>();
+        foreach (var item in ExtractCardItems(root))
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            cards.Add(new TBankCard(
+                CardId: GetString(item, "CardId") ?? string.Empty,
+                RebillId: GetString(item, "RebillId"),
+                Pan: GetString(item, "Pan"),
+                Status: GetString(item, "Status"),
+                CardType: GetString(item, "CardType")));
+        }
+
+        return cards;
+    }
+
+    public bool VerifyNotificationToken(IReadOnlyDictionary<string, object?> parameters)
+    {
+        if (string.IsNullOrWhiteSpace(options.Password))
+        {
+            return false;
+        }
+
+        var provided = parameters.TryGetValue("Token", out var tokenValue)
+            ? Convert.ToString(tokenValue, System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+
+        if (string.IsNullOrWhiteSpace(provided))
+        {
+            return false;
+        }
+
+        // T-Bank notification token excludes nested Data/Receipt objects.
+        var tokenParameters = parameters
+            .Where(pair =>
+                !string.Equals(pair.Key, "Data", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(pair.Key, "Receipt", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+
+        var expected = TBankToken.Compute(tokenParameters, options.Password);
+        return string.Equals(provided.Trim(), expected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static IEnumerable<JsonElement> ExtractCardItems(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            return root.EnumerateArray().ToList();
+        }
+
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return [];
+        }
+
+        if (TryGetProperty(root, "Cards", out var cards) &&
+            cards.ValueKind == JsonValueKind.Array)
+        {
+            return cards.EnumerateArray().ToList();
+        }
+
+        if (TryGetProperty(root, "Pan", out _) ||
+            TryGetProperty(root, "CardId", out _) ||
+            TryGetProperty(root, "RebillId", out _))
+        {
+            return [root];
+        }
+
+        return [];
+    }
+
     private static TBankPaymentState BuildState(
         string paymentId,
         string status,
