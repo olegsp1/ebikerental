@@ -203,6 +203,7 @@ export function AdminBikesSection() {
   const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [templateBikeId, setTemplateBikeId] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [fileInputKey, setFileInputKey] = useState(0)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
@@ -317,10 +318,22 @@ export function AdminBikesSection() {
 
   function closeForm() {
     setEditingId(null)
+    setTemplateBikeId('')
     setForm(emptyForm)
     setFiles([])
     setFileInputKey((value) => value + 1)
     setFormOpen(false)
+  }
+
+  function applyTemplate(id: string) {
+    setTemplateBikeId(id)
+    const template = bikes?.find((bike) => bike.id === id)
+    if (!template) {
+      return
+    }
+
+    setForm(bikeToForm(template))
+    setNotice(null)
   }
 
   function updateField<K extends keyof BikeFormState>(
@@ -377,6 +390,7 @@ export function AdminBikesSection() {
 
   function startCreate() {
     setEditingId(null)
+    setTemplateBikeId('')
     setForm(emptyForm)
     setFiles([])
     setFileInputKey((value) => value + 1)
@@ -387,6 +401,7 @@ export function AdminBikesSection() {
 
   function startEdit(bike: Bike) {
     setEditingId(bike.id)
+    setTemplateBikeId('')
     setForm(bikeToForm(bike))
     setFiles([])
     setFileInputKey((value) => value + 1)
@@ -435,6 +450,36 @@ export function AdminBikesSection() {
               модели; сами папки создаются в разделе «Папки моделей».
             </p>
           </div>
+
+          {!editingId && (
+            <fieldset className="form-section">
+              <legend>Шаблон</legend>
+              <p className="muted">
+                Выберите существующий велосипед — все поля формы будут заполнены по
+                его подобию: папка модели, название, характеристики, карточка товара,
+                цены, залог и статус. Перед сохранением проверьте и при необходимости
+                измените инвентарный и серийный номера.
+              </p>
+              <div className="form-grid">
+                <label>
+                  Велосипед-шаблон
+                  <select
+                    value={templateBikeId}
+                    onChange={(event) => applyTemplate(event.target.value)}
+                  >
+                    <option value="">Не использовать шаблон</option>
+                    {[...(bikes ?? [])]
+                      .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+                      .map((bike) => (
+                        <option key={bike.id} value={bike.id}>
+                          {bike.name} · инв. № {bike.inventoryNo}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+          )}
 
           <fieldset className="form-section">
             <legend>Основное</legend>
