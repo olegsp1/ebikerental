@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { BikeCard } from './BikeCard'
+import { BikeListRow } from './BikeCard'
 import { BikeModelCard } from './BikeModelCard'
 import type { BikeModelGroup } from './BikeModelCard'
 import { statusLabels } from './bikeDisplay'
@@ -165,9 +165,9 @@ export function CatalogSection() {
                       Нет велосипедов этой модели с выбранным статусом.
                     </p>
                   ) : (
-                    <div className="bike-grid">
+                    <div className="bike-list">
                       {visibleModelBikes.map((bike) => (
-                        <BikeCard key={bike.id} bike={bike} />
+                        <BikeListRow key={bike.id} bike={bike} />
                       ))}
                     </div>
                   )}

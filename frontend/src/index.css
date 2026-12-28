@@ -674,6 +674,47 @@ div.catalog-state {
   gap: 1rem;
 }
 
+.bike-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.bike-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--light);
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.bike-list-row:hover {
+  border-color: var(--red);
+  background: rgba(160, 0, 0, 0.18);
+}
+
+.bike-list-row__info {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.bike-list-row__name {
+  font-size: 0.9rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.bike-list-row__price {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
 .bike-card {
   display: flex;
   flex-direction: column;
@@ -2217,6 +2258,15 @@ textarea {
 
   .bike-card__price {
     align-items: flex-start;
+  }
+
+  .bike-list-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bike-list-row__price {
+    grid-column: 1 / -1;
+    justify-content: space-between;
   }
 
   .bike-product__request .button {
