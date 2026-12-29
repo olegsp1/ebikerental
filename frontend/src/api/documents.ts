@@ -20,6 +20,9 @@ export const documentsApi = {
   },
   list: () => api.get<SignableDocument[]>('/admin/documents'),
   listHidden: () => api.get<SignableDocument[]>('/admin/documents/hidden'),
+  myList: () => api.get<SignableDocument[]>('/account/documents'),
+  downloadMySignedFile: (id: string) =>
+    api.getBlob(`/account/documents/${id}/file`),
   create: ({ userId, kind, file }: CreateDocumentPayload) => {
     const form = new FormData()
     form.append('userId', userId)

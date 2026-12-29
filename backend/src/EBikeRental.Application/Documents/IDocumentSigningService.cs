@@ -64,6 +64,13 @@ public interface IDocumentSigningService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Documents visible to the customer in their account: everything except drafts.
+    /// </summary>
+    Task<IReadOnlyList<SignableDocumentView>> GetForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns the most recently signed document of the given kind for a user,
     /// for example a framework rental contract that can be reused for a repeat rental.
     /// </summary>
@@ -79,5 +86,13 @@ public interface IDocumentSigningService
     Task<DocumentFileContent?> OpenFileAsync(
         Guid id,
         bool signed,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Opens the signed PDF of a document only when it belongs to the given customer.
+    /// </summary>
+    Task<DocumentFileContent?> OpenSignedFileForUserAsync(
+        Guid userId,
+        Guid documentId,
         CancellationToken cancellationToken = default);
 }

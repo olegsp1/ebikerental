@@ -411,6 +411,20 @@ public sealed class DocumentSigningService(
         CancellationToken cancellationToken = default)
         => GetByVisibilityAsync(hidden: true, cancellationToken);
 
+    public async Task<IReadOnlyList<SignableDocumentView>> GetForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var list = await documents.GetDocumentsForUserAsync(userId, cancellationToken);
+        return list
+            .Where(document => document.Status != DocumentStatus.Draft)
+            .Select(document => new SignableDocumentView(
+                document,
+                document.User,
+                document.Status == DocumentStatus.Signed))
+            .ToList();
+    }
+
     public async Task<SignableDocumentView?> GetLatestSignedDocumentAsync(
         Guid userId,
         DocumentKind kind,
@@ -533,11 +547,31 @@ public sealed class DocumentSigningService(
         CancellationToken cancellationToken = default)
     {
         var document = await documents.GetDocumentAsync(id, cancellationToken);
-        if (document is null)
+        return document is null
+            ? null
+            : await OpenFileCoreAsync(document, signed, cancellationToken);
+    }
+
+    public async Task<DocumentFileContent?> OpenSignedFileForUserAsync(
+        Guid userId,
+        Guid documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var document = await documents.GetDocumentAsync(documentId, cancellationToken);
+        if (document is null || document.UserId != userId)
         {
             return null;
         }
 
+        return await OpenFileCoreAsync(document, signed: true, cancellationToken);
+    }
+
+    private async Task<DocumentFileContent?> OpenFileCoreAsync(
+        SignableDocument document,
+        bool signed,
+        CancellationToken cancellationToken)
+    {
+        var id = document.Id;
         string fileKey;
         if (signed)
         {

@@ -41,6 +41,10 @@ public interface IDocumentRepository
     Task<IReadOnlyList<SignableDocument>> GetDocumentsAsync(
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<SignableDocument>> GetDocumentsForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
     Task<SignableDocument?> GetLatestSignedDocumentAsync(
         Guid userId,
         DocumentKind kind,

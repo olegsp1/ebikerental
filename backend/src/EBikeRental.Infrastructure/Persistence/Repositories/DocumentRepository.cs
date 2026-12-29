@@ -86,6 +86,16 @@ public sealed class DocumentRepository(AppDbContext db) : IDocumentRepository
             .OrderByDescending(document => document.CreatedAt)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<SignableDocument>> GetDocumentsForUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+        => await db.SignableDocuments
+            .AsNoTracking()
+            .Include(document => document.User)
+            .Where(document => document.UserId == userId)
+            .OrderByDescending(document => document.SignedAt ?? document.CreatedAt)
+            .ToListAsync(cancellationToken);
+
     public Task<SignableDocument?> GetLatestSignedDocumentAsync(
         Guid userId,
         DocumentKind kind,

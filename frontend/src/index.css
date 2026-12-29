@@ -2111,6 +2111,16 @@ textarea {
   text-align: center;
 }
 
+.account-documents {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.account-documents-panel {
+  grid-column: span 2;
+}
+
 .account-rentals {
   display: grid;
   gap: 1rem;
@@ -2126,6 +2136,10 @@ textarea {
 @media (max-width: 900px) {
   .feature-grid {
     grid-template-columns: 1fr;
+  }
+
+  .account-documents-panel {
+    grid-column: auto;
   }
 }
 

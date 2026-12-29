@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { authApi } from '../api/auth'
 import { ProfileEmailForm } from '../features/auth/ProfileEmailForm'
 import { useAuth } from '../features/auth/authContext'
+import { AccountDocumentsSection } from '../features/documents/AccountDocumentsSection'
 import { AccountRentalsSection } from '../features/rentals/AccountRentalsSection'
 
 export function AccountPage() {
@@ -32,9 +33,10 @@ export function AccountPage() {
             <p className="muted">Загрузка настроек профиля…</p>
           )}
         </article>
-        <article className="panel">
+        <article className="panel account-documents-panel">
           <h2>Документы</h2>
           <p className="muted">Договор, акты и подписанные PDF.</p>
+          <AccountDocumentsSection />
         </article>
       </div>
 

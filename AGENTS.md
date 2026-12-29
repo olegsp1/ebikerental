@@ -299,6 +299,9 @@
   selected batteries are snapshotted into `rental_batteries`. Admin UI is
   `src/features/batteries/AdminBatteriesSection.tsx` on `/admin/bikes`; rental creation
   selects batteries in `AdminRentalDealsSection.tsx`.
+- Customers see their own non-draft documents in the account «Документы» section via
+  `GET /api/account/documents` and can download signed PDFs through
+  `GET /api/account/documents/{id}/file` (ownership checked, response `no-store`).
 
 ## Frontend conventions
 

@@ -2246,6 +2246,11 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<SignableDocumentView>>([]);
 
+        public Task<IReadOnlyList<SignableDocumentView>> GetForUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<SignableDocumentView>>([]);
+
         public Task<SignableDocumentView?> GetLatestSignedDocumentAsync(
             Guid userId,
             DocumentKind kind,
@@ -2295,6 +2300,12 @@ public sealed class RentalDealServiceTests
         public Task<DocumentFileContent?> OpenFileAsync(
             Guid id,
             bool signed,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<DocumentFileContent?>(null);
+
+        public Task<DocumentFileContent?> OpenSignedFileForUserAsync(
+            Guid userId,
+            Guid documentId,
             CancellationToken cancellationToken = default)
             => Task.FromResult<DocumentFileContent?>(null);
     }

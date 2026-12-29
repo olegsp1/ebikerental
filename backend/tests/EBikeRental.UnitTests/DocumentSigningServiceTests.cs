@@ -190,6 +190,100 @@ public sealed class DocumentSigningServiceTests
         Assert.DoesNotContain(hidden, view => view.Document.Id == oldSigned.Id);
     }
 
+    [Fact]
+    public async Task GetForUserAsync_ReturnsOwnNonDraftDocuments()
+    {
+        var user = CreateUser();
+        var otherUser = CreateUser();
+        var template = CreatePepAgreement();
+        var repository = new FakeDocumentRepository();
+        repository.Users.AddRange([user, otherUser]);
+        repository.LegalDocuments.Add(template);
+
+        var signed = CreateDocument(user, template);
+        signed.Status = DocumentStatus.Signed;
+        signed.SignedAt = DateTimeOffset.UtcNow;
+
+        var pending = CreateDocument(user, template);
+
+        var draft = CreateDocument(user, template);
+        draft.Status = DocumentStatus.Draft;
+
+        var otherSigned = CreateDocument(otherUser, template);
+        otherSigned.Status = DocumentStatus.Signed;
+
+        repository.Documents.AddRange([signed, pending, draft, otherSigned]);
+
+        var service = new DocumentSigningService(
+            repository,
+            new FakeDocumentStorage(),
+            new FakePodpislonClient(),
+            TimeProvider.System);
+
+        var result = await service.GetForUserAsync(user.Id);
+
+        Assert.Equal(2, result.Count);
+        Assert.Contains(result, view => view.Document.Id == signed.Id && view.HasSignature);
+        Assert.Contains(result, view => view.Document.Id == pending.Id && !view.HasSignature);
+        Assert.DoesNotContain(result, view => view.Document.Id == draft.Id);
+        Assert.DoesNotContain(result, view => view.Document.Id == otherSigned.Id);
+    }
+
+    [Fact]
+    public async Task OpenSignedFileForUserAsync_RequiresOwnershipAndSignature()
+    {
+        var user = CreateUser();
+        var otherUser = CreateUser();
+        var template = CreatePepAgreement();
+        var repository = new FakeDocumentRepository();
+        repository.Users.AddRange([user, otherUser]);
+        repository.LegalDocuments.Add(template);
+
+        var storage = new FakeDocumentStorage();
+        var signedFileKey = await storage.SaveAsync(
+            new MemoryStream([7, 8, 9]),
+            "application/pdf");
+
+        var document = CreateDocument(user, template);
+        document.Status = DocumentStatus.Signed;
+        repository.Documents.Add(document);
+
+        var unsignedDocument = CreateDocument(user, template);
+        repository.Documents.Add(unsignedDocument);
+
+        repository.Signatures.Add(new DocumentSignature
+        {
+            Id = Guid.NewGuid(),
+            DocumentId = document.Id,
+            UserId = user.Id,
+            PepAgreementAcceptanceId = Guid.NewGuid(),
+            SignedAt = DateTimeOffset.UtcNow,
+            SignedFileKey = signedFileKey,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+
+        var service = new DocumentSigningService(
+            repository,
+            storage,
+            new FakePodpislonClient(),
+            TimeProvider.System);
+
+        var own = await service.OpenSignedFileForUserAsync(user.Id, document.Id);
+        var alien = await service.OpenSignedFileForUserAsync(otherUser.Id, document.Id);
+        var unsigned = await service.OpenSignedFileForUserAsync(user.Id, unsignedDocument.Id);
+
+        Assert.NotNull(own);
+        await using (var stream = own!.Content)
+        {
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            Assert.Equal([7, 8, 9], buffer.ToArray());
+        }
+
+        Assert.Null(alien);
+        Assert.Null(unsigned);
+    }
+
     private static User CreateUser() => new()
     {
         Id = Guid.NewGuid(),
@@ -291,6 +385,15 @@ public sealed class DocumentSigningServiceTests
         public Task<IReadOnlyList<SignableDocument>> GetDocumentsAsync(
             CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<SignableDocument>>(Documents);
+
+        public Task<IReadOnlyList<SignableDocument>> GetDocumentsForUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<SignableDocument>>(
+                Documents
+                    .Where(document => document.UserId == userId)
+                    .OrderByDescending(document => document.SignedAt ?? document.CreatedAt)
+                    .ToList());
 
         public Task<SignableDocument?> GetLatestSignedDocumentAsync(
             Guid userId,

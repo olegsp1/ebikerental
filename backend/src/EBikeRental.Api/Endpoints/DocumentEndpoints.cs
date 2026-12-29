@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using EBikeRental.Api.Contracts;
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Documents;
@@ -163,6 +164,52 @@ public static class DocumentEndpoints
                 : Results.File(content.Content, content.ContentType, content.FileName);
         })
         .WithName("GetDocumentFile")
+        .Produces(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound);
+
+        var customerGroup = app.MapGroup("/api/account/documents")
+            .RequireAuthorization("customer")
+            .WithTags("Account: documents");
+
+        customerGroup.MapGet("", async (
+            ClaimsPrincipal principal,
+            IDocumentSigningService service,
+            CancellationToken cancellationToken) =>
+        {
+            if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var documents = await service.GetForUserAsync(userId, cancellationToken);
+            return Results.Ok(documents.Select(SignableDocumentResponse.FromView));
+        })
+        .WithName("GetMyDocuments")
+        .Produces<IEnumerable<SignableDocumentResponse>>();
+
+        customerGroup.MapGet("/{id:guid}/file", async (
+            Guid id,
+            ClaimsPrincipal principal,
+            HttpContext httpContext,
+            IDocumentSigningService service,
+            CancellationToken cancellationToken) =>
+        {
+            httpContext.Response.Headers.CacheControl = "no-store";
+
+            if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var content = await service.OpenSignedFileForUserAsync(
+                userId,
+                id,
+                cancellationToken);
+            return content is null
+                ? Results.NotFound()
+                : Results.File(content.Content, content.ContentType, content.FileName);
+        })
+        .WithName("GetMyDocumentSignedFile")
         .Produces(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound);
 
