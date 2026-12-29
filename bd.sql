@@ -325,6 +325,9 @@ CREATE TABLE payments (
 CREATE INDEX idx_payments_rental ON payments(rental_id, period_start);
 CREATE INDEX idx_payments_user   ON payments(user_id, created_at DESC);
 CREATE INDEX idx_payments_pending ON payments(created_at) WHERE status = 'pending';
+CREATE UNIQUE INDEX uq_payments_active_period
+    ON payments(rental_id, period_start)
+    WHERE status IN ('pending', 'succeeded') AND period_start IS NOT NULL;
 
 -- ============ Защита от правок доказательств ============
 CREATE OR REPLACE FUNCTION forbid_signed_doc_change() RETURNS trigger AS $$

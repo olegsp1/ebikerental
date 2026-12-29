@@ -2,6 +2,7 @@ using EBikeRental.Application.Abstractions;
 using EBikeRental.Domain.Entities;
 using EBikeRental.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace EBikeRental.Infrastructure.Persistence.Repositories;
 
@@ -37,6 +38,30 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         Payment payment,
         CancellationToken cancellationToken = default)
         => db.Payments.AddAsync(payment, cancellationToken).AsTask();
+
+    public async Task<bool> TryAddPaymentAsync(
+        Payment payment,
+        CancellationToken cancellationToken = default)
+    {
+        await db.Payments.AddAsync(payment, cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation
+            })
+        {
+            db.Entry(payment).State = EntityState.Detached;
+            return false;
+        }
+    }
+
+    public void RemovePayment(Payment payment)
+        => db.Payments.Remove(payment);
 
     public Task AddPaymentMethodAsync(
         PaymentMethod paymentMethod,

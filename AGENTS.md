@@ -64,6 +64,9 @@
 - Apply the bike-request duration migration (adds `bike_requests.days` 1..365) to an
   existing DB:
   `Get-Content -Raw db/migrations/20261227_add_bike_request_days.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the active-payment-period migration (unique pending/succeeded payment per
+  `(rental_id, period_start)`) to an existing DB:
+  `Get-Content -Raw db/migrations/20261229_unique_active_payment_period.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -397,7 +400,12 @@
 - `bikes.value_kop` is the estimated bike value printed on page 1 of the act;
   `bikes.loss_penalty_kop` is the bike-loss penalty printed on page 3. Both default to
   0 and must be non-negative; zero renders as `—`.
-- One active rental per bike is enforced by `uq_active_rental_bike`.
+- One active rental per bike is enforced by `uq_active_rental_bike`. One active
+  (`pending`/`succeeded`) payment per rental period is enforced by
+  `uq_payments_active_period`; failed attempts are kept for history. A renewal
+  payment is persisted as `pending` before `Init`, its `provider_tx_id` is saved
+  before `Charge`, and an ambiguous `Charge` outcome is verified via `GetState`
+  instead of being marked failed.
 - `rentals.contract_document_id` is `NOT NULL`: create the `signable_documents` row first.
   `rentals.start_date` is the first period start and `rentals.term_days` (1..365) is the
   renewal term; `rentals.next_payment_due` is the start of the next unpaid period and is

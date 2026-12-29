@@ -20,6 +20,15 @@ public interface IRentalRepository
 
     Task AddPaymentAsync(Payment payment, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Adds a payment and saves it immediately. Returns <c>false</c> when an
+    /// active (<c>pending</c>/<c>succeeded</c>) payment for the same rental
+    /// period already exists (enforced by a unique partial index).
+    /// </summary>
+    Task<bool> TryAddPaymentAsync(Payment payment, CancellationToken cancellationToken = default);
+
+    void RemovePayment(Payment payment);
+
     Task AddPaymentMethodAsync(
         PaymentMethod paymentMethod,
         CancellationToken cancellationToken = default);

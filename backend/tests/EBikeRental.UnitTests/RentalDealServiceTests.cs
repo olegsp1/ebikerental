@@ -1161,6 +1161,104 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
+    public async Task ProcessDueRenewalsAsync_ChargeTimeoutKeepsPendingAndPollerConfirms()
+    {
+        var fixture = new Fixture();
+        var (rental, _, method) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.TBank.ChargeException = new TaskCanceledException("HttpClient timeout");
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Pending, renewal.Status);
+        Assert.Equal("payment-1", renewal.ProviderTxId);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+
+        // The next renewal tick must not start another charge for the same period.
+        var secondRun = await fixture.Service.ProcessDueRenewalsAsync();
+        Assert.Equal(1, secondRun.Checked);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+        Assert.Equal(PaymentStatus.Pending, renewal.Status);
+
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false,
+            RebillId: method.Token,
+            CardMask: method.CardMask);
+        var refreshed = await fixture.Service.RefreshPendingAsync();
+
+        Assert.Equal(1, refreshed.Checked);
+        Assert.Equal(1, refreshed.Succeeded);
+        // One immediate GetState after the timeout (NEW/unknown) and one by the poller.
+        Assert.Equal(2, fixture.TBank.GetStateCalls);
+        Assert.Equal(PaymentStatus.Succeeded, renewal.Status);
+        Assert.Equal(Now, renewal.PaidAt);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_ChargeExceptionReconcilesViaGetState()
+    {
+        var fixture = new Fixture();
+        var (rental, _, method) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.TBank.ChargeException = new HttpRequestException("connection reset");
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false,
+            RebillId: method.Token,
+            CardMask: method.CardMask);
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, fixture.TBank.ChargeCalls);
+        Assert.Equal(1, fixture.TBank.GetStateCalls);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Succeeded, renewal.Status);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_InitTimeoutFailsAttemptWithoutCharge()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.TBank.InitException = new TaskCanceledException("HttpClient timeout");
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, fixture.TBank.ChargeCalls);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Failed, renewal.Status);
+        Assert.Null(renewal.ProviderTxId);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+    }
+
+    [Fact]
     public async Task FinishAsync_CreatesAndSubmitsReturnActAndStopsRecurring()
     {
         var fixture = new Fixture();
@@ -1831,6 +1929,26 @@ public sealed class RentalDealServiceTests
             return Task.CompletedTask;
         }
 
+        public Task<bool> TryAddPaymentAsync(
+            Payment payment,
+            CancellationToken cancellationToken = default)
+        {
+            var hasActiveAttempt = Payments.Any(item =>
+                item.RentalId == payment.RentalId &&
+                item.PeriodStart == payment.PeriodStart &&
+                (item.Status == PaymentStatus.Pending ||
+                 item.Status == PaymentStatus.Succeeded));
+            if (hasActiveAttempt)
+            {
+                return Task.FromResult(false);
+            }
+
+            Payments.Add(payment);
+            return Task.FromResult(true);
+        }
+
+        public void RemovePayment(Payment payment) => Payments.Remove(payment);
+
         public Task AddPaymentMethodAsync(
             PaymentMethod paymentMethod,
             CancellationToken cancellationToken = default)
@@ -2243,14 +2361,22 @@ public sealed class RentalDealServiceTests
         public int ChargeCalls => ChargeRequests.Count;
         public TBankPaymentState? State { get; set; }
         public TBankPaymentState? ChargeResult { get; set; }
+        public Exception? InitException { get; set; }
+        public Exception? ChargeException { get; set; }
         public List<TBankCard> Cards { get; } = [];
         public int GetCardsCalls { get; private set; }
+        public int GetStateCalls { get; private set; }
 
         public Task<TBankPaymentSession> InitAsync(
             TBankInitRequest request,
             CancellationToken cancellationToken = default)
         {
             InitRequests.Add(request);
+            if (InitException is not null)
+            {
+                throw InitException;
+            }
+
             var number = InitRequests.Count;
             return Task.FromResult(new TBankPaymentSession(
                 $"payment-{number}",
@@ -2261,13 +2387,21 @@ public sealed class RentalDealServiceTests
         public Task<TBankPaymentState?> GetStateAsync(
             string paymentId,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(State);
+        {
+            GetStateCalls++;
+            return Task.FromResult(State);
+        }
 
         public Task<TBankPaymentState> ChargeAsync(
             TBankChargeRequest request,
             CancellationToken cancellationToken = default)
         {
             ChargeRequests.Add(request);
+            if (ChargeException is not null)
+            {
+                throw ChargeException;
+            }
+
             return Task.FromResult(ChargeResult ?? new TBankPaymentState(
                 request.PaymentId,
                 "CONFIRMED",
