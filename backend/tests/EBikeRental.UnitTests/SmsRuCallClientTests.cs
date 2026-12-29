@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Auth;
 using EBikeRental.Infrastructure.SmsRu;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -126,6 +127,57 @@ public sealed class SmsRuCallClientTests
 
         Assert.Equal("verification_unavailable", exception.Code);
         Assert.Equal(503, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetAccountInfoAsync_ParsesBalance()
+    {
+        string? pathAndQuery = null;
+
+        var client = CreateClient(request =>
+        {
+            pathAndQuery = request.RequestUri!.PathAndQuery;
+            return Task.FromResult(JsonResponse("""
+                {
+                  "status": "OK",
+                  "status_code": 100,
+                  "balance": 4762.58
+                }
+                """));
+        });
+
+        var info = await client.GetAccountInfoAsync();
+
+        Assert.Equal(4762.58m, info.BalanceRubles);
+        Assert.Contains("/my/balance?", pathAndQuery);
+        Assert.Contains("api_id=test-api-id", pathAndQuery);
+        Assert.Contains("json=1", pathAndQuery);
+    }
+
+    [Fact]
+    public async Task GetAccountInfoAsync_ProviderError_Throws()
+    {
+        var client = CreateClient(_ => Task.FromResult(JsonResponse("""
+            {"status": "ERROR", "status_code": 301, "status_text": "Неправильный api_id"}
+            """)));
+
+        var exception = await Assert.ThrowsAsync<SmsRuException>(
+            () => client.GetAccountInfoAsync());
+
+        Assert.Contains("status_code 301", exception.Message);
+        Assert.DoesNotContain("test-api-id", exception.Message);
+    }
+
+    [Fact]
+    public async Task GetAccountInfoAsync_Emulator_DoesNotCallProvider()
+    {
+        var client = new SmsRuCallClient(
+            new HttpClient(new StubHttpMessageHandler(_ =>
+                throw new InvalidOperationException("HTTP call is not expected"))),
+            new SmsRuOptions { Emulator = true },
+            NullLogger<SmsRuCallClient>.Instance);
+
+        await Assert.ThrowsAsync<SmsRuException>(() => client.GetAccountInfoAsync());
     }
 
     [Fact]

@@ -174,13 +174,64 @@ public sealed class PodpislonClient(HttpClient http, PodpislonOptions options) :
         }
     }
 
+    public async Task<PodpislonAccountInfo> GetAccountInfoAsync(
+        CancellationToken cancellationToken = default)
+    {
+        EnsureConfigured();
+
+        using var response = await SendAsync(
+            HttpMethod.Get,
+            Url("get-info"),
+            null,
+            cancellationToken);
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new PodpislonException(
+                $"Podpislon get-info failed with {(int)response.StatusCode}: {body}");
+        }
+
+        using var json = ParseJson(body);
+        var root = json.RootElement;
+
+        if (root.TryGetProperty("status", out var status) &&
+            status.ValueKind == JsonValueKind.False)
+        {
+            throw new PodpislonException(ExtractError(root, body));
+        }
+
+        string? companyName = null;
+        string? inn = null;
+        string? kpp = null;
+
+        if (root.TryGetProperty("company", out var company) &&
+            company.ValueKind == JsonValueKind.Object)
+        {
+            companyName = ReadOptionalString(company, "name");
+            inn = ReadOptionalString(company, "inn");
+            kpp = ReadOptionalString(company, "kpp");
+        }
+
+        var signings = root.TryGetProperty("signings", out var signingsProperty)
+            ? ReadOptionalScalar(signingsProperty)
+            : null;
+
+        return new PodpislonAccountInfo(companyName, inn, kpp, signings);
+    }
+
     private async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         Uri url,
-        HttpContent content,
+        HttpContent? content,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, url) { Content = content };
+        using var request = new HttpRequestMessage(method, url);
+        if (content is not null)
+        {
+            request.Content = content;
+        }
+
         request.Headers.Add("X-Api-Key", options.ApiKey);
 
         return await http.SendAsync(request, cancellationToken);
@@ -265,5 +316,31 @@ public sealed class PodpislonClient(HttpClient http, PodpislonOptions options) :
         }
 
         return $"Podpislon request failed: {fallback}";
+    }
+
+    private static string? ReadOptionalString(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return ReadOptionalScalar(value);
+    }
+
+    private static string? ReadOptionalScalar(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Number)
+        {
+            return value.GetRawText();
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var text = value.GetString();
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 }

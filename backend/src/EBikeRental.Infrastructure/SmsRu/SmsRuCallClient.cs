@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Auth;
 using Microsoft.Extensions.Logging;
 
@@ -12,7 +14,7 @@ namespace EBikeRental.Infrastructure.SmsRu;
 public sealed class SmsRuCallClient(
     HttpClient http,
     SmsRuOptions options,
-    ILogger<SmsRuCallClient> logger) : IPhoneCallVerifier
+    ILogger<SmsRuCallClient> logger) : IPhoneCallVerifier, ISmsRuAccountClient
 {
     private const string ProviderUnavailableMessage =
         "Сервис подтверждения номера временно недоступен. Попробуйте позже.";
@@ -93,6 +95,62 @@ public sealed class SmsRuCallClient(
         };
     }
 
+    public async Task<SmsRuAccountInfo> GetAccountInfoAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (options.Emulator)
+        {
+            throw new SmsRuException("sms.ru emulator does not provide a real balance.");
+        }
+
+        var url = "my/balance"
+            + "?api_id=" + Uri.EscapeDataString(options.ApiId)
+            + "&json=1";
+
+        JsonDocument document;
+        try
+        {
+            document = await FetchJsonAsync(url, cancellationToken);
+        }
+        catch (ProviderRequestException exception)
+        {
+            throw new SmsRuException(exception.Message);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (!IsOk(root))
+            {
+                throw new SmsRuException(
+                    $"sms.ru balance request failed with status_code {ReadStatusCode(root)}");
+            }
+
+            if (!root.TryGetProperty("balance", out var balanceProperty))
+            {
+                throw new SmsRuException("sms.ru balance response has no 'balance'.");
+            }
+
+            decimal? balance = balanceProperty.ValueKind switch
+            {
+                JsonValueKind.Number when balanceProperty.TryGetDecimal(out var number) => number,
+                JsonValueKind.String when decimal.TryParse(
+                    balanceProperty.GetString(),
+                    NumberStyles.Number,
+                    CultureInfo.InvariantCulture,
+                    out var parsed) => parsed,
+                _ => null
+            };
+
+            if (balance is null)
+            {
+                throw new SmsRuException("sms.ru balance response has an invalid 'balance'.");
+            }
+
+            return new SmsRuAccountInfo(balance.Value);
+        }
+    }
+
     private void EnsureOk(JsonElement root)
     {
         if (IsOk(root))
@@ -127,6 +185,20 @@ public sealed class SmsRuCallClient(
         string relativeUrl,
         CancellationToken cancellationToken)
     {
+        try
+        {
+            return await FetchJsonAsync(relativeUrl, cancellationToken);
+        }
+        catch (ProviderRequestException exception)
+        {
+            throw Unavailable(exception.Message);
+        }
+    }
+
+    private async Task<JsonDocument> FetchJsonAsync(
+        string relativeUrl,
+        CancellationToken cancellationToken)
+    {
         HttpResponseMessage response;
         try
         {
@@ -134,14 +206,16 @@ public sealed class SmsRuCallClient(
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            throw Unavailable("request to sms.ru failed: " + exception.GetType().Name);
+            throw new ProviderRequestException(
+                "request to sms.ru failed: " + exception.GetType().Name);
         }
 
         using (response)
         {
             if (!response.IsSuccessStatusCode)
             {
-                throw Unavailable("sms.ru returned HTTP " + (int)response.StatusCode);
+                throw new ProviderRequestException(
+                    "sms.ru returned HTTP " + (int)response.StatusCode);
             }
 
             try
@@ -151,10 +225,12 @@ public sealed class SmsRuCallClient(
             }
             catch (JsonException)
             {
-                throw Unavailable("sms.ru returned a non-JSON response");
+                throw new ProviderRequestException("sms.ru returned a non-JSON response");
             }
         }
     }
+
+    private sealed class ProviderRequestException(string message) : Exception(message);
 
     private AuthException Unavailable(string reason)
     {

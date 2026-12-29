@@ -496,5 +496,13 @@ public sealed class DocumentSigningServiceTests
             string externalDocumentId,
             CancellationToken cancellationToken = default)
             => Task.FromResult(File);
+
+        public Task<PodpislonAccountInfo> GetAccountInfoAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new PodpislonAccountInfo(
+                "ООО \"Рога и копыта\"",
+                "1001982736",
+                "123456789",
+                "259"));
     }
 }

@@ -128,6 +128,11 @@ public static class DependencyInjection
             client.BaseAddress = new Uri(smsRuOptions.BaseUrl.TrimEnd('/') + "/");
             client.Timeout = TimeSpan.FromSeconds(smsRuOptions.TimeoutSeconds);
         });
+        services.AddHttpClient<ISmsRuAccountClient, SmsRuCallClient>(client =>
+        {
+            client.BaseAddress = new Uri(smsRuOptions.BaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(smsRuOptions.TimeoutSeconds);
+        });
 
         return services;
     }

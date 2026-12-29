@@ -16,6 +16,9 @@ public interface IPodpislonClient
     Task<PodpislonSignedFile?> GetDocumentFileAsync(
         string externalDocumentId,
         CancellationToken cancellationToken = default);
+
+    Task<PodpislonAccountInfo> GetAccountInfoAsync(
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record PodpislonSigningRequest(
@@ -41,6 +44,12 @@ public sealed record PodpislonDocumentState(
 public sealed record PodpislonSignedFile(
     string ContentType,
     byte[] Content);
+
+public sealed record PodpislonAccountInfo(
+    string? CompanyName,
+    string? Inn,
+    string? Kpp,
+    string? SigningsBalance);
 
 public sealed class PodpislonException(string message, Exception? innerException = null)
     : Exception(message, innerException);

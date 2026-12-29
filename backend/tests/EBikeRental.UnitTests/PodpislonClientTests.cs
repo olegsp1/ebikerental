@@ -74,6 +74,51 @@ public sealed class PodpislonClientTests
     }
 
     [Fact]
+    public async Task GetAccountInfoAsync_ParsesCompanyAndSigningsBalance()
+    {
+        var client = CreateClient(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal(
+                "https://podpislon.test/integration/get-info",
+                request.RequestUri!.ToString());
+            Assert.Equal("test-key", request.Headers.GetValues("X-Api-Key").Single());
+
+            return Task.FromResult(JsonResponse("""
+                {
+                  "status": true,
+                  "signings": "259",
+                  "company": {
+                    "name": "ООО \"Рога и копыта\"",
+                    "inn": "1001982736",
+                    "kpp": "123456789"
+                  }
+                }
+                """));
+        });
+
+        var info = await client.GetAccountInfoAsync();
+
+        Assert.Equal("ООО \"Рога и копыта\"", info.CompanyName);
+        Assert.Equal("1001982736", info.Inn);
+        Assert.Equal("123456789", info.Kpp);
+        Assert.Equal("259", info.SigningsBalance);
+    }
+
+    [Fact]
+    public async Task GetAccountInfoAsync_ProviderError_Throws()
+    {
+        var client = CreateClient(_ => Task.FromResult(JsonResponse("""
+            {"status": false, "message": "Недостаточно прав"}
+            """)));
+
+        var exception = await Assert.ThrowsAsync<PodpislonException>(
+            () => client.GetAccountInfoAsync());
+
+        Assert.Contains("Недостаточно прав", exception.Message);
+    }
+
+    [Fact]
     public async Task RequestSigningAsync_ThrowsWhenApiKeyIsMissing()
     {
         var client = new PodpislonClient(

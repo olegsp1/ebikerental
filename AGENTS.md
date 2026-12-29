@@ -168,6 +168,13 @@
   configuration (`BaseUrl`, `ApiKey`, `TimeoutSeconds`). There are no local OTP tables for
   signing; phone login is verified by the sms.ru call flow. Persist provider
   IDs, hashes, signed file keys, and proof payloads.
+- The `/admin` overview renders `src/features/services/AdminServicesSection.tsx` using
+  `GET /api/admin/services` (any admin). The endpoint reports Podpislon company data and
+  remaining documents (`IPodpislonClient.GetAccountInfoAsync` → `GET /get-info`) and the
+  sms.ru balance (`ISmsRuAccountClient.GetAccountInfoAsync` → `GET /my/balance`, converted
+  to `balanceKop`). Each provider returns its own status
+  (`ok`/`not_configured`/`emulator`/`error`); API keys stay server-side and are never
+  returned or logged, and failures are isolated per service.
 - Admin document signing lives in `Application/Documents` and
   `Api/Endpoints/DocumentEndpoints.cs`. `POST /api/admin/documents` accepts multipart
   `file` (PDF) + `userId` + `kind`, sends the file to Podpislon, and stores a

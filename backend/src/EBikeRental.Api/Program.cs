@@ -243,6 +243,7 @@ app.MapBatteryEndpoints();
 app.MapShopEndpoints();
 app.MapAuthEndpoints();
 app.MapAdminManagementEndpoints();
+app.MapServiceEndpoints();
 app.MapDocumentEndpoints();
 app.MapPassportEndpoints();
 app.MapRentalEndpoints(app.Environment.IsDevelopment());

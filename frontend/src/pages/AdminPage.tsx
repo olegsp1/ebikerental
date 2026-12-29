@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../features/auth/authContext'
+import { AdminServicesSection } from '../features/services/AdminServicesSection'
 
 const adminPanels = [
   {
@@ -75,6 +76,8 @@ export function AdminPage() {
           </Link>
         ))}
       </div>
+
+      <AdminServicesSection />
     </section>
   )
 }
