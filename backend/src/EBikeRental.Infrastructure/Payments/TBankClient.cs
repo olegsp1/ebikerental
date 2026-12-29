@@ -50,7 +50,16 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             AddIfSet(payload, "CustomerKey", request.CustomerKey);
         }
 
-        AddIfSet(payload, "OperationInitiatorType", request.OperationInitiatorType);
+        // T-Bank requires OperationInitiatorType inside DATA for card payments.
+        // A parent card-capture payment (with Recurrent=Y) is CIT CC ("1"),
+        // a regular payment link is "0" and a merchant-initiated renewal is "R".
+        var initiatorType = request.OperationInitiatorType
+            ?? (request.Recurrent ? "1" : "0");
+        payload["DATA"] = new Dictionary<string, string>
+        {
+            ["OperationInitiatorType"] = initiatorType
+        };
+
         AddIfSet(payload, "NotificationURL", options.NotificationUrl);
         AddIfSet(payload, "SuccessURL", options.SuccessUrl);
         AddIfSet(payload, "FailURL", options.FailUrl);
@@ -73,7 +82,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
         var paymentId = GetString(root, "PaymentId");
         var paymentUrl = GetString(root, "PaymentURL");
 
-        var isMitInit = !string.IsNullOrWhiteSpace(request.OperationInitiatorType);
+        var isMitInit =
+            string.Equals(request.OperationInitiatorType, "R", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(request.OperationInitiatorType, "I", StringComparison.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(paymentId) ||
             (!isMitInit && string.IsNullOrWhiteSpace(paymentUrl)))
         {

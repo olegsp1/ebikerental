@@ -469,7 +469,7 @@ public sealed class RentalDealServiceTests
         var request = Assert.Single(fixture.TBank.InitRequests);
         Assert.True(request.Recurrent);
         Assert.Equal(fixture.User.Id.ToString("N"), request.CustomerKey);
-        Assert.Null(request.OperationInitiatorType);
+        Assert.Equal("1", request.OperationInitiatorType);
         Assert.Equal("https://pay.tbank.test/1", result.PaymentUrl);
         Assert.StartsWith("data:image/png", result.QrCodeDataUrl);
         Assert.Equal(Guid.Empty, created!.PaymentId);
@@ -786,6 +786,7 @@ public sealed class RentalDealServiceTests
         var retryInit = fixture.TBank.InitRequests[1];
         Assert.True(retryInit.Recurrent);
         Assert.Equal(fixture.User.Id.ToString("N"), retryInit.CustomerKey);
+        Assert.Equal("1", retryInit.OperationInitiatorType);
         Assert.Contains("Повторная оплата", retryInit.Description, StringComparison.Ordinal);
         Assert.Equal("pending", result!.PaymentStatus);
         Assert.Equal("https://pay.tbank.test/2", result.PaymentUrl);
@@ -827,7 +828,7 @@ public sealed class RentalDealServiceTests
         Assert.Equal("https://pay.tbank.test/2", retry.PaymentUrl);
         var retryInit = fixture.TBank.InitRequests[1];
         Assert.False(retryInit.Recurrent);
-        Assert.Null(retryInit.OperationInitiatorType);
+        Assert.Equal("0", retryInit.OperationInitiatorType);
         Assert.Null(retryInit.CustomerKey);
         Assert.Contains("Повторная оплата", retryInit.Description, StringComparison.Ordinal);
         Assert.Equal("pending", result!.PaymentStatus);

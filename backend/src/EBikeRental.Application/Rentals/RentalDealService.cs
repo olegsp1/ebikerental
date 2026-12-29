@@ -516,7 +516,8 @@ public sealed class RentalDealService(
                 amountKop,
                 description,
                 Recurrent: isInitial,
-                CustomerKey: isInitial ? rental.UserId.ToString("N") : null),
+                CustomerKey: isInitial ? rental.UserId.ToString("N") : null,
+                OperationInitiatorType: isInitial ? "1" : "0"),
             cancellationToken);
 
         payment.ProviderTxId = session.PaymentId;
@@ -1063,7 +1064,8 @@ public sealed class RentalDealService(
                 amountKop,
                 $"Прокат велосипеда «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.",
                 Recurrent: true,
-                CustomerKey: rental.UserId.ToString("N")),
+                CustomerKey: rental.UserId.ToString("N"),
+                OperationInitiatorType: "1"),
             cancellationToken);
 
         payment.ProviderTxId = session.PaymentId;

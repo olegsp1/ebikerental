@@ -235,7 +235,10 @@
   are not implemented).
 - T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
   Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
-  terminal password. T-Bank `GetState` may confirm a payment without returning
+  terminal password; nested objects/arrays (`DATA`, `Receipt`) are excluded. `Init`
+  always sends `DATA.OperationInitiatorType`: `1` for the parent card-capture payment
+  (`Recurrent=Y` + `CustomerKey`), `0` for regular payment links and `R` for
+  merchant-initiated renewals. T-Bank `GetState` may confirm a payment without returning
   `RebillId`/`Pan`/`CardType`; the initial/retry-initial `Init` sends `Recurrent=Y` +
   `CustomerKey` so the `RebillId` arrives in the `AUTHORIZED` notification. After a
   confirmed payment without a saved token the service also falls back to

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using EBikeRental.Application.Abstractions;
 using EBikeRental.Infrastructure.Payments;
 
 namespace EBikeRental.UnitTests;
@@ -133,6 +135,119 @@ public sealed class TBankClientTests
         Assert.True(client.VerifyNotificationToken(parameters));
     }
 
+    [Theory]
+    [InlineData(false, null, "0")]
+    [InlineData(true, null, "1")]
+    [InlineData(true, "1", "1")]
+    [InlineData(false, "R", "R")]
+    public async Task InitAsync_SendsOperationInitiatorTypeInsideData(
+        bool recurrent,
+        string? operationInitiatorType,
+        string expectedInitiatorType)
+    {
+        var orderId = Guid.NewGuid();
+        var handler = new CapturingHttpMessageHandler("""
+        {
+          "Success": true,
+          "ErrorCode": "0",
+          "Status": "NEW",
+          "PaymentId": "pay-1",
+          "PaymentURL": "https://pay.tbank.test/1"
+        }
+        """);
+        var options = new TBankOptions
+        {
+            TerminalKey = "TBankTest",
+            Password = "secret"
+        };
+        var client = new TBankClient(new HttpClient(handler), options);
+
+        await client.InitAsync(new TBankInitRequest(
+            orderId,
+            42000,
+            "Оплата аренды",
+            Recurrent: recurrent,
+            CustomerKey: recurrent ? "customer-1" : null,
+            OperationInitiatorType: operationInitiatorType));
+
+        using var request = JsonDocument.Parse(handler.LastRequestBody!);
+        var root = request.RootElement;
+
+        Assert.False(root.TryGetProperty("OperationInitiatorType", out _));
+        Assert.Equal(
+            expectedInitiatorType,
+            root.GetProperty("DATA").GetProperty("OperationInitiatorType").GetString());
+        Assert.Equal(
+            recurrent ? "Y" : null,
+            root.TryGetProperty("Recurrent", out var recurrentValue)
+                ? recurrentValue.GetString()
+                : null);
+
+        var tokenParameters = new Dictionary<string, object?>();
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Name is "Token" or "DATA")
+            {
+                continue;
+            }
+
+            tokenParameters[property.Name] = property.Value.ValueKind switch
+            {
+                JsonValueKind.String => property.Value.GetString(),
+                JsonValueKind.Number => property.Value.GetInt64(),
+                _ => property.Value.GetRawText()
+            };
+        }
+
+        Assert.Equal(
+            TBankToken.Compute(tokenParameters, "secret"),
+            root.GetProperty("Token").GetString());
+    }
+
+    [Fact]
+    public async Task InitAsync_InitialPaymentRequiresPaymentUrl()
+    {
+        var client = CreateClient("""
+        {
+          "Success": true,
+          "ErrorCode": "0",
+          "Status": "NEW",
+          "PaymentId": "pay-1"
+        }
+        """);
+
+        await Assert.ThrowsAsync<TBankException>(() => client.InitAsync(
+            new TBankInitRequest(
+                Guid.NewGuid(),
+                42000,
+                "Оплата аренды",
+                Recurrent: true,
+                CustomerKey: "customer-1",
+                OperationInitiatorType: "1")));
+    }
+
+    [Fact]
+    public void Compute_IgnoresNestedDataObject()
+    {
+        var rootOnly = new Dictionary<string, object?>
+        {
+            ["TerminalKey"] = "TBankTest",
+            ["Amount"] = 42000,
+            ["OrderId"] = "order-1"
+        };
+        var withData = new Dictionary<string, object?>(rootOnly)
+        {
+            ["DATA"] = new Dictionary<string, string>
+            {
+                ["OperationInitiatorType"] = "1"
+            }
+        };
+
+        Assert.Equal(
+            TBankToken.Compute(rootOnly, "secret"),
+            TBankToken.Compute(withData, "secret"));
+    }
+
     [Fact]
     public async Task GetCardsAsync_ParsesSingleCardObject()
     {
@@ -181,5 +296,28 @@ public sealed class TBankClientTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
             => Task.FromResult(response());
+    }
+
+    private sealed class CapturingHttpMessageHandler(string responseJson)
+        : HttpMessageHandler
+    {
+        public string? LastRequestBody { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            LastRequestBody = request.Content is null
+                ? null
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    responseJson,
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        }
     }
 }
