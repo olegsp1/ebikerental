@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using EBikeRental.Api.Contracts;
+using EBikeRental.Api.RateLimiting;
 using EBikeRental.Application.Auth;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EBikeRental.Api.Endpoints;
 
@@ -31,8 +33,10 @@ public static class AuthEndpoints
             }
         })
         .WithName("StartPhoneCallVerification")
+        .RequireRateLimiting(RateLimitPolicies.PhoneCall)
         .Produces<StartPhoneCallResponse>()
         .Produces<AuthErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<AuthErrorResponse>(StatusCodes.Status429TooManyRequests)
         .Produces<AuthErrorResponse>(StatusCodes.Status503ServiceUnavailable);
 
         group.MapGet("/phone/call/{verificationId:guid}", async (
@@ -107,8 +111,10 @@ public static class AuthEndpoints
             }
         })
         .WithName("LoginAdmin")
+        .RequireRateLimiting(RateLimitPolicies.AdminLogin)
         .Produces<AuthSessionResponse>()
-        .Produces<AuthErrorResponse>(StatusCodes.Status401Unauthorized);
+        .Produces<AuthErrorResponse>(StatusCodes.Status401Unauthorized)
+        .Produces<AuthErrorResponse>(StatusCodes.Status429TooManyRequests);
 
         group.MapGet("/me", async (
             ClaimsPrincipal principal,

@@ -156,6 +156,12 @@
   phone numbers or call ids.
 - Admin passwords are PBKDF2-SHA256 hashes. JWT signing key comes from
   `Auth:Jwt:SigningKey` (at least 32 bytes); do not commit production keys.
+- Public auth entry points are rate-limited per client IP by the ASP.NET Core rate
+  limiter: `POST /api/auth/admin/login` (`RateLimiting:AdminLogin`, default 5 per
+  5 minutes) and `POST /api/auth/phone/call` (`RateLimiting:PhoneCall`, default 5 per
+  10 minutes). Rejections return `429` with `AuthErrorResponse` (`rate_limited`) and
+  `Retry-After`; production trusts client IPs from Caddy via
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
 - Podpislon is an external PEP provider: `IPodpislonClient` in Application is the
   boundary, `PodpislonClient` in Infrastructure talks to
   `https://podpislon.ru/integration` using `X-Api-Key`, and `PodpislonOptions` holds

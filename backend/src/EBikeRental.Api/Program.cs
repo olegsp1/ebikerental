@@ -1,6 +1,10 @@
+using System.Globalization;
 using System.Text;
+using System.Threading.RateLimiting;
 using EBikeRental.Api.BackgroundServices;
+using EBikeRental.Api.Contracts;
 using EBikeRental.Api.Endpoints;
+using EBikeRental.Api.RateLimiting;
 using EBikeRental.Application.Auth;
 using EBikeRental.Application.Batteries;
 using EBikeRental.Application.Bikes;
@@ -16,6 +20,7 @@ using EBikeRental.Infrastructure.Mail;
 using EBikeRental.Infrastructure.Payments;
 using EBikeRental.Infrastructure.SmsRu;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 
 // `dotnet run` uses appsettings*.json and real environment variables, but not a
@@ -121,6 +126,41 @@ builder.Services.AddAuthorization(options =>
         .RequireRole("customer"));
 });
 
+var rateLimitingOptions = builder.Configuration
+    .GetSection(RateLimitingOptions.SectionName)
+    .Get<RateLimitingOptions>() ?? new RateLimitingOptions();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(
+        RateLimitPolicies.AdminLogin,
+        httpContext => RateLimitPartition.GetFixedWindowLimiter(
+            GetClientRateLimitKey(httpContext),
+            _ => CreateFixedWindowLimiter(rateLimitingOptions.AdminLogin)));
+    options.AddPolicy(
+        RateLimitPolicies.PhoneCall,
+        httpContext => RateLimitPartition.GetFixedWindowLimiter(
+            GetClientRateLimitKey(httpContext),
+            _ => CreateFixedWindowLimiter(rateLimitingOptions.PhoneCall)));
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            var seconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            context.HttpContext.Response.Headers.RetryAfter =
+                seconds.ToString(CultureInfo.InvariantCulture);
+        }
+
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new AuthErrorResponse(
+                "rate_limited",
+                "Слишком много запросов. Попробуйте повторить позже."),
+            cancellationToken);
+    };
+});
+
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
     .Get<string[]>() ?? ["http://localhost:5173"];
@@ -192,6 +232,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 app.UseCors("frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -215,5 +256,30 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+static FixedWindowRateLimiterOptions CreateFixedWindowLimiter(RateLimitPolicyOptions policy)
+    => new()
+    {
+        PermitLimit = Math.Max(1, policy.PermitLimit),
+        Window = TimeSpan.FromSeconds(Math.Max(1, policy.WindowSeconds)),
+        QueueLimit = 0,
+        AutoReplenishment = true
+    };
+
+static string GetClientRateLimitKey(HttpContext httpContext)
+{
+    var address = httpContext.Connection.RemoteIpAddress;
+    if (address is null)
+    {
+        return "unknown";
+    }
+
+    if (address.IsIPv4MappedToIPv6)
+    {
+        address = address.MapToIPv4();
+    }
+
+    return address.ToString();
+}
 
 public partial class Program;
