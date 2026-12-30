@@ -2095,6 +2095,29 @@ textarea {
   text-transform: uppercase;
 }
 
+.rental-next-payment__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1rem;
+}
+
+.rental-next-payment__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+
+.rental-next-payment__checkbox input[type='checkbox'] {
+  margin-top: 0;
+}
+
+.rental-next-payment__method {
+  display: grid;
+  gap: 0.15rem;
+}
+
 .rental-deal-row--admin .rental-deal-row__actions {
   padding-top: 0.75rem;
   border-top: 1px solid var(--border);

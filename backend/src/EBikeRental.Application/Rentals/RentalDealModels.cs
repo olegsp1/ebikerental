@@ -58,6 +58,7 @@ public sealed record RentalDealView(
     string? QrCodeDataUrl,
     string? CardMask,
     bool CardLinked,
+    bool LinkMethodOnNextPayment,
     DateOnly? NextPaymentDue,
     Guid DocumentId,
     string DocumentStatus,

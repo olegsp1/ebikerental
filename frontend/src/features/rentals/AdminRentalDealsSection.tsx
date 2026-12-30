@@ -29,6 +29,7 @@ import type {
   CreateRentalDealPayload,
   FinishRentalDealPayload,
   RentalDeal,
+  UpdateRentalNextPaymentPayload,
 } from '../../types/rental'
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000'
@@ -250,6 +251,25 @@ export function AdminRentalDealsSection() {
     },
   })
 
+  const updateNextPaymentMutation = useMutation({
+    mutationFn: ({
+      dealId,
+      payload,
+    }: {
+      dealId: string
+      payload: UpdateRentalNextPaymentPayload
+    }) => rentalsApi.updateNextPayment(dealId, payload),
+    onSuccess: (deal) => {
+      if (lastDeal?.id === deal.id) {
+        setLastDeal(deal)
+      }
+      queryClient.setQueryData<RentalDeal[]>(['admin-rental-deals'], (current) =>
+        current?.map((item) => (item.id === deal.id ? deal : item)),
+      )
+      invalidateDeals()
+    },
+  })
+
   const finishMutation = useMutation({
     mutationFn: ({ dealId, payload }: { dealId: string; payload: FinishRentalDealPayload }) =>
       rentalsApi.finish(dealId, payload),
@@ -341,6 +361,7 @@ export function AdminRentalDealsSection() {
     cancelMutation.error ??
     confirmMutation.error ??
     retryPaymentMutation.error ??
+    updateNextPaymentMutation.error ??
     finishMutation.error ??
     openDocumentMutation.error
 
@@ -607,6 +628,7 @@ export function AdminRentalDealsSection() {
             cancelMutation.isPending ||
             confirmMutation.isPending ||
             retryPaymentMutation.isPending ||
+            updateNextPaymentMutation.isPending ||
             finishMutation.isPending ||
             openDocumentMutation.isPending
 
@@ -693,6 +715,64 @@ export function AdminRentalDealsSection() {
                       )}
                   </span>
                 </div>
+                {deal.status === 'active' &&
+                  !deal.cardLinked &&
+                  deal.nextPaymentDue && (
+                    <div className="rental-deal-field rental-deal-field--wide rental-next-payment">
+                      <span className="rental-deal-field__label">
+                        Привязка способа оплаты
+                      </span>
+                      <div className="rental-next-payment__controls">
+                        <label className="rental-next-payment__checkbox">
+                          <input
+                            type="checkbox"
+                            checked={deal.linkMethodOnNextPayment}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              updateNextPaymentMutation.mutate({
+                                dealId: deal.id,
+                                payload: {
+                                  linkMethodOnNextPayment: event.target.checked,
+                                  paymentMethod:
+                                    deal.paymentMethod === 'sbp' ? 'sbp' : 'card',
+                                },
+                              })
+                            }
+                          />
+                          <span>
+                            Привязать способ оплаты при следующей оплате
+                          </span>
+                        </label>
+                        <label className="rental-next-payment__method">
+                          <span className="muted">Способ следующей оплаты</span>
+                          <select
+                            value={deal.paymentMethod === 'sbp' ? 'sbp' : 'card'}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              updateNextPaymentMutation.mutate({
+                                dealId: deal.id,
+                                payload: {
+                                  linkMethodOnNextPayment:
+                                    deal.linkMethodOnNextPayment,
+                                  paymentMethod:
+                                    event.target.value === 'sbp' ? 'sbp' : 'card',
+                                },
+                              })
+                            }
+                          >
+                            <option value="card">Банковская карта</option>
+                            <option value="sbp">СБП</option>
+                          </select>
+                        </label>
+                      </div>
+                      {deal.linkMethodOnNextPayment && (
+                        <span className="muted">
+                          Следующая оплата будет создана с привязкой выбранного
+                          способа для автопродления.
+                        </span>
+                      )}
+                    </div>
+                  )}
                 {deal.returnDocumentStatus && (
                   <>
                     <div className="rental-deal-field">

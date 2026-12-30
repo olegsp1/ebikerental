@@ -167,6 +167,46 @@ public static class RentalEndpoints
         .ProducesProblem(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status404NotFound);
 
+        admin.MapPatch("/{id:guid}/next-payment", async (
+            Guid id,
+            UpdateRentalNextPaymentRequest request,
+            IRentalDealService service,
+            CancellationToken cancellationToken) =>
+        {
+            PaymentMethodType? paymentMethod = null;
+            if (request.PaymentMethod is not null)
+            {
+                if (!TryParsePaymentMethod(request.PaymentMethod, out var parsed))
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["paymentMethod"] = ["Способ оплаты должен быть 'sbp' или 'card'."]
+                    });
+                }
+
+                paymentMethod = parsed;
+            }
+
+            try
+            {
+                var deal = await service.UpdateNextPaymentSettingsAsync(
+                    id,
+                    request.LinkMethodOnNextPayment,
+                    paymentMethod,
+                    cancellationToken);
+                return deal is null ? Results.NotFound() : Results.Ok(RentalDealResponse.FromModel(deal));
+            }
+            catch (RentalDealException exception)
+            {
+                return Error(exception);
+            }
+        })
+        .WithName("UpdateRentalNextPayment")
+        .Produces<RentalDealResponse>()
+        .ProducesValidationProblem()
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status404NotFound);
+
         admin.MapPost("/{id:guid}/retry-payment", async (
             Guid id,
             IRentalDealService service,

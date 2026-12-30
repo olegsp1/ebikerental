@@ -145,6 +145,12 @@ export function recurringStatusLabel(deal: RentalDeal): string {
     return 'Автопродление остановлено'
   }
 
+  if (deal.linkMethodOnNextPayment) {
+    return isSbp
+      ? 'Следующая оплата привяжет счёт СБП для автопродления'
+      : 'Следующая оплата привяжет карту для автопродления'
+  }
+
   if (deal.paymentStatus === 'pending') {
     return isSbp
       ? 'Ожидает оплаты и привязки счёта для автопродления'

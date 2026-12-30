@@ -244,6 +244,7 @@ CREATE TABLE rentals (
     deposit_kop             int NOT NULL DEFAULT 0,
     payment_method_type     varchar(20) NOT NULL DEFAULT 'sbp'
                             CHECK (payment_method_type IN ('card','sbp')),
+    link_method_on_next_payment boolean NOT NULL DEFAULT false,
     start_date              date NOT NULL,                    -- дата начала первого периода аренды
     term_days               int NOT NULL DEFAULT 1
                             CHECK (term_days BETWEEN 1 AND 365),

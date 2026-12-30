@@ -24,6 +24,9 @@ public sealed class RentalConfiguration : IEntityTypeConfiguration<Rental>
             .HasMaxLength(20)
             .HasConversion<SnakeCaseEnumConverter<PaymentMethodType>>()
             .IsRequired();
+        builder.Property(x => x.LinkMethodOnNextPayment)
+            .HasColumnName("link_method_on_next_payment")
+            .IsRequired();
         builder.Property(x => x.StartDate).HasColumnName("start_date").IsRequired();
         builder.Property(x => x.TermDays).HasColumnName("term_days").IsRequired();
         builder.Property(x => x.StartedAt).HasColumnName("started_at").IsRequired();

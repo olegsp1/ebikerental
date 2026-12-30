@@ -53,6 +53,7 @@ export interface RentalDeal {
   qrCodeDataUrl: string | null
   cardMask: string | null
   cardLinked: boolean
+  linkMethodOnNextPayment: boolean
   nextPaymentDue: string | null
   documentId: string
   documentStatus: RentalDocumentStatus
@@ -85,4 +86,9 @@ export interface FinishRentalDealPayload {
   actualReturnTime: string
   returnCondition: string
   damageDescription: string
+}
+
+export interface UpdateRentalNextPaymentPayload {
+  linkMethodOnNextPayment: boolean
+  paymentMethod: 'sbp' | 'card'
 }

@@ -3,6 +3,7 @@ import type {
   CreateRentalDealPayload,
   FinishRentalDealPayload,
   RentalDeal,
+  UpdateRentalNextPaymentPayload,
 } from '../types/rental'
 
 export const rentalsApi = {
@@ -17,6 +18,8 @@ export const rentalsApi = {
     api.post<RentalDeal>(`/admin/rental-deals/${id}/confirm`, {}),
   retryPayment: (id: string) =>
     api.post<RentalDeal>(`/admin/rental-deals/${id}/retry-payment`, {}),
+  updateNextPayment: (id: string, payload: UpdateRentalNextPaymentPayload) =>
+    api.patch<RentalDeal>(`/admin/rental-deals/${id}/next-payment`, payload),
   finish: (id: string, payload: FinishRentalDealPayload) =>
     api.post<RentalDeal>(`/admin/rental-deals/${id}/finish`, payload),
   myDeals: () => api.get<RentalDeal[]>('/account/rental-deals'),

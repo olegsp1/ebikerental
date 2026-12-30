@@ -16,6 +16,10 @@ public sealed record FinishRentalDealRequest(
     string ReturnCondition,
     string? DamageDescription);
 
+public sealed record UpdateRentalNextPaymentRequest(
+    bool LinkMethodOnNextPayment,
+    string? PaymentMethod = null);
+
 public sealed record RentalBatteryResponse(
     Guid BatteryId,
     string Brand,
@@ -50,6 +54,7 @@ public sealed record RentalDealResponse(
     string? QrCodeDataUrl,
     string? CardMask,
     bool CardLinked,
+    bool LinkMethodOnNextPayment,
     DateOnly? NextPaymentDue,
     Guid DocumentId,
     string DocumentStatus,
@@ -92,6 +97,7 @@ public sealed record RentalDealResponse(
         view.QrCodeDataUrl,
         view.CardMask,
         view.CardLinked,
+        view.LinkMethodOnNextPayment,
         view.NextPaymentDue,
         view.DocumentId,
         view.DocumentStatus,

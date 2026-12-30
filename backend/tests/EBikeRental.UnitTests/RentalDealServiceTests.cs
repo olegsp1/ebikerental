@@ -1843,6 +1843,135 @@ public sealed class RentalDealServiceTests
         Assert.Equal("succeeded", confirmed!.PaymentStatus);
     }
 
+    [Fact]
+    public async Task UpdateNextPaymentSettingsAsync_UpdatesMethodAndLinkFlag()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            withPaymentMethod: false,
+            paymentMethodType: PaymentMethodType.Card);
+
+        var result = await fixture.Service.UpdateNextPaymentSettingsAsync(
+            rental.Id,
+            linkMethodOnNextPayment: true,
+            paymentMethod: PaymentMethodType.Sbp);
+
+        Assert.NotNull(result);
+        Assert.Equal("sbp", result!.PaymentMethod);
+        Assert.True(result.LinkMethodOnNextPayment);
+        Assert.Equal(PaymentMethodType.Sbp, rental.PaymentMethodType);
+        Assert.True(rental.LinkMethodOnNextPayment);
+    }
+
+    [Fact]
+    public async Task UpdateNextPaymentSettingsAsync_RejectsNonActiveRental()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            withPaymentMethod: false);
+        rental.Status = RentalStatus.Finished;
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.UpdateNextPaymentSettingsAsync(
+                rental.Id,
+                linkMethodOnNextPayment: true));
+
+        Assert.Equal("rental_not_active", exception.Code);
+        Assert.Equal(409, exception.StatusCode);
+        Assert.False(rental.LinkMethodOnNextPayment);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_WithLinkRequested_RequestsCardBinding()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            withPaymentMethod: false,
+            paymentMethodType: PaymentMethodType.Card);
+        rental.LinkMethodOnNextPayment = true;
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.True(init.Recurrent);
+        Assert.Equal(fixture.User.Id.ToString("N"), init.CustomerKey);
+        Assert.Equal("1", init.OperationInitiatorType);
+        Assert.Equal(TBankPaymentMethod.Card, init.Method);
+        Assert.Empty(fixture.TBank.ChargeRequests);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Pending, renewal.Status);
+        Assert.Equal("https://pay.tbank.test/1", renewal.PaymentUrl);
+        Assert.False(rental.LinkMethodOnNextPayment);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_WithLinkRequested_RequestsSbpBinding()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            withPaymentMethod: false,
+            paymentMethodType: PaymentMethodType.Sbp);
+        rental.LinkMethodOnNextPayment = true;
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.Equal(TBankPaymentMethod.Sbp, init.Method);
+        Assert.True(init.Recurrent);
+        Assert.Null(init.CustomerKey);
+        Assert.Null(init.OperationInitiatorType);
+        Assert.Equal(1, fixture.TBank.GetQrCalls);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Pending, renewal.Status);
+        Assert.Equal("request-payment-1", renewal.SbpRequestKey);
+        Assert.False(rental.LinkMethodOnNextPayment);
+    }
+
+    [Fact]
+    public async Task RetryPaymentAsync_OnFailedRenewalWithLinkRequested_RequestsCardBinding()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.TBank.ChargeResult = new TBankPaymentState(
+            "payment-1",
+            "REJECTED",
+            Confirmed: false,
+            Failed: true);
+        await fixture.Service.ProcessDueRenewalsAsync();
+        var failedRenewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Failed, failedRenewal.Status);
+
+        rental.LinkMethodOnNextPayment = true;
+        var result = await fixture.Service.RetryPaymentAsync(rental.Id);
+
+        Assert.NotNull(result);
+        var retry = fixture.Rentals.Payments[2];
+        Assert.Equal(PaymentStatus.Pending, retry.Status);
+        Assert.Null(retry.MethodId);
+        Assert.Equal("payment-2", retry.ProviderTxId);
+        var retryInit = fixture.TBank.InitRequests[1];
+        Assert.True(retryInit.Recurrent);
+        Assert.Equal(fixture.User.Id.ToString("N"), retryInit.CustomerKey);
+        Assert.Equal("1", retryInit.OperationInitiatorType);
+        Assert.False(rental.LinkMethodOnNextPayment);
+    }
+
     private sealed class Fixture
     {
         public Fixture(DateTimeOffset? now = null)

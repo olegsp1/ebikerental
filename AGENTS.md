@@ -71,6 +71,9 @@
   `payment_methods.method_type`, `payments.method_type`/`sbp_request_key` and makes SBP
   the default for new rentals) to an existing DB:
   `Get-Content -Raw db/migrations/20261230_add_sbp_payment_method.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the next-payment linking migration (adds
+  `rentals.link_method_on_next_payment`) to an existing DB:
+  `Get-Content -Raw db/migrations/20261230_add_rental_next_payment_linking.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -249,6 +252,13 @@
   pay it manually. A failed renewal is recorded and does not extend the rental. A
   failed payment no longer cancels the rental: it stays `active` and the bike stays
   `rented` so the customer can retry.
+  When an active rental has no saved payment-method token, the admin deal row shows a
+  «Привязать способ оплаты при следующей оплате» checkbox and a card/SBP selector
+  (`PATCH /api/admin/rental-deals/{id}/next-payment` updates
+  `rentals.link_method_on_next_payment` and `rentals.payment_method_type`). The next
+  renewal payment (or retry of a failed renewal) then requests binding with
+  `Recurrent=Y` + `CustomerKey` + `OperationInitiatorType=1` for card, or `Recurrent=Y`
+  + `DATA.QR=true` for SBP, and clears the flag once that payment link/QR is created.
   `POST /api/admin/rental-deals/{id}/retry-payment`
   and the customer-owned `POST /api/account/rental-deals/{id}/retry-payment` create a
   fresh `pending` payment for the same unpaid period with a new T-Bank `Init` link

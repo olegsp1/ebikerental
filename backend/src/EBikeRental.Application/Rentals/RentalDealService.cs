@@ -42,6 +42,16 @@ public interface IRentalDealService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Updates the payment method and the binding request applied to the next
+    /// renewal payment of an active rental.
+    /// </summary>
+    Task<RentalDealView?> UpdateNextPaymentSettingsAsync(
+        Guid id,
+        bool linkMethodOnNextPayment,
+        PaymentMethodType? paymentMethod = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Finds a deal by the acquiring payment id (the T-Bank <c>OrderId</c>).
     /// </summary>
     Task<RentalDealView?> GetByPaymentIdAsync(
@@ -488,9 +498,13 @@ public sealed class RentalDealService(
         }
 
         var isInitial = IsInitialPayment(rental, failedPayment);
-        var methodType = isInitial
-            ? rental.PaymentMethodType
-            : failedPayment.MethodType;
+        var methodType = rental.PaymentMethodType;
+        var linkMethodOnNextPayment = rental.LinkMethodOnNextPayment;
+        var requestBinding = isInitial || linkMethodOnNextPayment;
+        var useFreshMethod = isInitial ||
+            linkMethodOnNextPayment ||
+            methodType != failedPayment.MethodType ||
+            methodType == PaymentMethodType.Sbp;
         var periodStart = failedPayment.PeriodStart
             ?? (isInitial ? rental.StartDate : rental.NextPaymentDue ?? rental.StartDate);
         var periodEnd = failedPayment.PeriodEnd
@@ -508,12 +522,8 @@ public sealed class RentalDealService(
             Id = Guid.NewGuid(),
             UserId = rental.UserId,
             RentalId = rental.Id,
-            MethodId = isInitial || methodType == PaymentMethodType.Sbp
-                ? null
-                : failedPayment.MethodId,
-            Method = isInitial || methodType == PaymentMethodType.Sbp
-                ? null
-                : failedPayment.Method,
+            MethodId = useFreshMethod ? null : failedPayment.MethodId,
+            Method = useFreshMethod ? null : failedPayment.Method,
             MethodType = methodType,
             Kind = PaymentKind.Daily,
             PeriodStart = periodStart,
@@ -551,12 +561,12 @@ public sealed class RentalDealService(
                     payment,
                     methodType,
                     description,
-                    recurrent: isInitial,
-                    customerKey: methodType == PaymentMethodType.Card && isInitial
+                    recurrent: requestBinding,
+                    customerKey: methodType == PaymentMethodType.Card && requestBinding
                         ? rental.UserId.ToString("N")
                         : null,
                     operationInitiatorType: methodType == PaymentMethodType.Card
-                        ? (isInitial ? "1" : "0")
+                        ? (requestBinding ? "1" : "0")
                         : null),
                 cancellationToken);
 
@@ -570,6 +580,11 @@ public sealed class RentalDealService(
                 payment.PaymentUrl = session.PaymentUrl;
             }
 
+            if (linkMethodOnNextPayment)
+            {
+                rental.LinkMethodOnNextPayment = false;
+            }
+
             await rentals.SaveChangesAsync(cancellationToken);
         }
         catch
@@ -578,6 +593,44 @@ public sealed class RentalDealService(
             throw;
         }
 
+        return await ToViewAsync(rental, payment, cancellationToken);
+    }
+
+    public async Task<RentalDealView?> UpdateNextPaymentSettingsAsync(
+        Guid id,
+        bool linkMethodOnNextPayment,
+        PaymentMethodType? paymentMethod = null,
+        CancellationToken cancellationToken = default)
+    {
+        var rental = await rentals.GetRentalAsync(id, cancellationToken);
+        if (rental is null)
+        {
+            return null;
+        }
+
+        if (rental.Status != RentalStatus.Active)
+        {
+            throw new RentalDealException(
+                "rental_not_active",
+                "Настроить следующую оплату можно только для активной аренды.",
+                409);
+        }
+
+        if (paymentMethod is { } methodType)
+        {
+            rental.PaymentMethodType = methodType;
+        }
+
+        rental.LinkMethodOnNextPayment = linkMethodOnNextPayment;
+        await rentals.SaveChangesAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Updated next-payment settings for rental {RentalId}: paymentMethod={PaymentMethod}, linkMethodOnNextPayment={LinkMethodOnNextPayment}.",
+            rental.Id,
+            rental.PaymentMethodType,
+            rental.LinkMethodOnNextPayment);
+
+        var payment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
         return await ToViewAsync(rental, payment, cancellationToken);
     }
 
@@ -1852,6 +1905,7 @@ public sealed class RentalDealService(
     {
         var now = clock.GetUtcNow();
         var methodType = rental.PaymentMethodType;
+        var linkMethodOnNextPayment = rental.LinkMethodOnNextPayment;
         var contractNumber = (await ResolveFrameworkContractReferenceAsync(
             rental.ContractDocumentId,
             rental,
@@ -1887,9 +1941,13 @@ public sealed class RentalDealService(
                     payment,
                     methodType,
                     $"Продление аренды «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.",
-                    recurrent: false,
-                    customerKey: null,
-                    operationInitiatorType: methodType == PaymentMethodType.Card ? "0" : null),
+                    recurrent: linkMethodOnNextPayment,
+                    customerKey: methodType == PaymentMethodType.Card && linkMethodOnNextPayment
+                        ? rental.UserId.ToString("N")
+                        : null,
+                    operationInitiatorType: methodType == PaymentMethodType.Card
+                        ? (linkMethodOnNextPayment ? "1" : "0")
+                        : null),
                 cancellationToken);
 
             payment.ProviderTxId = session.PaymentId;
@@ -1900,6 +1958,11 @@ public sealed class RentalDealService(
             else
             {
                 payment.PaymentUrl = session.PaymentUrl;
+            }
+
+            if (linkMethodOnNextPayment)
+            {
+                rental.LinkMethodOnNextPayment = false;
             }
 
             await rentals.SaveChangesAsync(cancellationToken);
@@ -2229,6 +2292,7 @@ public sealed class RentalDealService(
                 : qrCodes.CreatePngDataUrl(paymentUrl),
             cardMask,
             cardLinked,
+            rental.LinkMethodOnNextPayment,
             rental.NextPaymentDue,
             contractDocument?.Id ?? Guid.Empty,
             contractDocument?.Status.ToString().ToLowerInvariant() ?? "missing",
