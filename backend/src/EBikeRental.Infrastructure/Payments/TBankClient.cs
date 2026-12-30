@@ -44,26 +44,67 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["Language"] = "ru"
         };
 
-        if (request.Recurrent)
+        if (request.Method == TBankPaymentMethod.Sbp)
         {
-            payload["Recurrent"] = "Y";
-            AddIfSet(payload, "CustomerKey", request.CustomerKey);
-        }
+            // For SBP, Recurrent=Y requests account binding together with the
+            // payment; DATA.QR=true asks T-Bank to prepare a dynamic QR. Regular
+            // SBP payments and attempts on terminals without SBP autopayments
+            // must omit Recurrent.
+            if (request.Recurrent)
+            {
+                payload["Recurrent"] = "Y";
+            }
 
-        // T-Bank requires OperationInitiatorType inside DATA for card payments.
-        // A parent card-capture payment (with Recurrent=Y) is CIT CC ("1"),
-        // a regular payment link is "0" and a merchant-initiated renewal is "R".
-        var initiatorType = request.OperationInitiatorType
-            ?? (request.Recurrent ? "1" : "0");
-        payload["DATA"] = new Dictionary<string, string>
+            payload["DATA"] = new Dictionary<string, string>
+            {
+                ["QR"] = "true"
+            };
+        }
+        else
         {
-            ["OperationInitiatorType"] = initiatorType
-        };
+            if (request.Recurrent)
+            {
+                payload["Recurrent"] = "Y";
+                AddIfSet(payload, "CustomerKey", request.CustomerKey);
+            }
+
+            // T-Bank requires OperationInitiatorType inside DATA for card payments.
+            // A parent card-capture payment (with Recurrent=Y) is CIT CC ("1"),
+            // a regular payment link is "0" and a merchant-initiated renewal is "R".
+            var initiatorType = request.OperationInitiatorType
+                ?? (request.Recurrent ? "1" : "0");
+            payload["DATA"] = new Dictionary<string, string>
+            {
+                ["OperationInitiatorType"] = initiatorType
+            };
+        }
 
         AddIfSet(payload, "NotificationURL", options.NotificationUrl);
         AddIfSet(payload, "SuccessURL", options.SuccessUrl);
         AddIfSet(payload, "FailURL", options.FailUrl);
 
+        try
+        {
+            return await SendInitAsync(payload, request, cancellationToken);
+        }
+        catch (TBankException exception) when (
+            request.Method == TBankPaymentMethod.Sbp &&
+            request.Recurrent &&
+            IsSbpAccountBindingUnavailable(exception))
+        {
+            // T-Bank returns ErrorCode 5 when SBP autopayments/account binding
+            // are not enabled on the terminal. Fall back to a regular SBP QR
+            // payment so the rental can still be paid manually.
+            payload.Remove("Recurrent");
+            return await SendInitAsync(payload, request, cancellationToken);
+        }
+    }
+
+    private async Task<TBankPaymentSession> SendInitAsync(
+        Dictionary<string, object?> payload,
+        TBankInitRequest request,
+        CancellationToken cancellationToken)
+    {
         payload["Token"] = TBankToken.Compute(payload, options.Password);
 
         using var response = await http.PostAsync(
@@ -85,8 +126,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
         var isMitInit =
             string.Equals(request.OperationInitiatorType, "R", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(request.OperationInitiatorType, "I", StringComparison.OrdinalIgnoreCase);
+        var isSbp = request.Method == TBankPaymentMethod.Sbp;
         if (string.IsNullOrWhiteSpace(paymentId) ||
-            (!isMitInit && string.IsNullOrWhiteSpace(paymentUrl)))
+            (!isMitInit && !isSbp && string.IsNullOrWhiteSpace(paymentUrl)))
         {
             throw new TBankException("T-Bank Init response has no PaymentId or PaymentURL.");
         }
@@ -95,6 +137,21 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             paymentId,
             paymentUrl ?? string.Empty,
             GetString(root, "Status") ?? "NEW");
+    }
+
+    private static bool IsSbpAccountBindingUnavailable(TBankException exception)
+    {
+        if (exception.ProviderErrorCode is "5" or "9999")
+        {
+            return true;
+        }
+
+        return exception.Message.Contains(
+                   "Обратитесь в поддержку",
+                   StringComparison.OrdinalIgnoreCase) ||
+               exception.Message.Contains(
+                   "Внутренняя ошибка",
+                   StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<TBankPaymentState?> GetStateAsync(
@@ -191,6 +248,171 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
         var root = json.RootElement;
 
         EnsureProviderSuccess(root, "Charge");
+
+        var status = GetString(root, "Status") ?? "CONFIRMED";
+        return BuildState(
+            GetString(root, "PaymentId") ?? request.PaymentId,
+            status,
+            root);
+    }
+
+    public async Task<TBankQrSession> GetQrAsync(
+        string paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (options.SandboxEmulator)
+        {
+            var baseUrl = string.IsNullOrWhiteSpace(options.EmulatorPaymentUrlBase)
+                ? "https://pay.tbank.local"
+                : options.EmulatorPaymentUrlBase.TrimEnd('/');
+            return new TBankQrSession(
+                $"{baseUrl}/{paymentId}",
+                $"sandbox-{paymentId}");
+        }
+
+        EnsureConfigured();
+
+        if (string.IsNullOrWhiteSpace(paymentId))
+        {
+            throw new TBankException("T-Bank GetQr requires PaymentId.");
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["TerminalKey"] = options.TerminalKey,
+            ["PaymentId"] = paymentId,
+            ["DataType"] = "PAYLOAD",
+            ["PaymentMethod"] = "SBP"
+        };
+
+        payload["Token"] = TBankToken.Compute(payload, options.Password);
+
+        using var response = await http.PostAsync(
+            Url("GetQr"),
+            JsonContent.Create(payload),
+            cancellationToken);
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        EnsureHttpSuccess(response, "GetQr", body);
+
+        using var json = ParseJson(body);
+        var root = json.RootElement;
+
+        EnsureProviderSuccess(root, "GetQr");
+
+        var data = GetString(root, "Data");
+        if (string.IsNullOrWhiteSpace(data))
+        {
+            throw new TBankException("T-Bank GetQr response has no QR payload.");
+        }
+
+        return new TBankQrSession(data, GetString(root, "RequestKey"));
+    }
+
+    public async Task<TBankAccountLinkState?> GetAddAccountQrStateAsync(
+        string requestKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (options.SandboxEmulator)
+        {
+            if (string.IsNullOrWhiteSpace(requestKey))
+            {
+                return null;
+            }
+
+            return new TBankAccountLinkState(
+                "ACTIVE",
+                $"sandbox-sbp-{requestKey}",
+                "sandbox",
+                "СБП");
+        }
+
+        EnsureConfigured();
+
+        if (string.IsNullOrWhiteSpace(requestKey))
+        {
+            throw new TBankException("T-Bank GetAddAccountQrState requires RequestKey.");
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["TerminalKey"] = options.TerminalKey,
+            ["RequestKey"] = requestKey,
+            ["PaymentMethod"] = "SBP"
+        };
+
+        payload["Token"] = TBankToken.Compute(payload, options.Password);
+
+        using var response = await http.PostAsync(
+            Url("GetAddAccountQrState"),
+            JsonContent.Create(payload),
+            cancellationToken);
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        EnsureHttpSuccess(response, "GetAddAccountQrState", body);
+
+        using var json = ParseJson(body);
+        var root = json.RootElement;
+
+        EnsureProviderSuccess(root, "GetAddAccountQrState");
+
+        var status = GetString(root, "Status");
+        if (string.IsNullOrWhiteSpace(status))
+        {
+            return null;
+        }
+
+        return new TBankAccountLinkState(
+            status,
+            GetString(root, "AccountToken"),
+            GetString(root, "BankMemberId"),
+            GetString(root, "BankMemberName"));
+    }
+
+    public async Task<TBankPaymentState> ChargeQrAsync(
+        TBankChargeQrRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (options.SandboxEmulator)
+        {
+            return new TBankPaymentState(
+                request.PaymentId,
+                "CONFIRMED",
+                Confirmed: true,
+                Failed: false,
+                AccountToken: request.AccountToken);
+        }
+
+        EnsureConfigured();
+
+        if (string.IsNullOrWhiteSpace(request.PaymentId) ||
+            string.IsNullOrWhiteSpace(request.AccountToken))
+        {
+            throw new TBankException("T-Bank ChargeQr requires PaymentId and AccountToken.");
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["TerminalKey"] = options.TerminalKey,
+            ["PaymentId"] = request.PaymentId,
+            ["AccountToken"] = request.AccountToken,
+            ["PaymentMethod"] = "SBP"
+        };
+
+        payload["Token"] = TBankToken.Compute(payload, options.Password);
+
+        using var response = await http.PostAsync(
+            Url("ChargeQr"),
+            JsonContent.Create(payload),
+            cancellationToken);
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        EnsureHttpSuccess(response, "ChargeQr", body);
+
+        using var json = ParseJson(body);
+        var root = json.RootElement;
+
+        EnsureProviderSuccess(root, "ChargeQr");
 
         var status = GetString(root, "Status") ?? "CONFIRMED";
         return BuildState(
@@ -323,7 +545,23 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             RebillId: GetString(root, "RebillId"),
             CardMask: GetString(root, "Pan") ?? GetString(root, "MaskedCard"),
             CardBrand: GetString(root, "CardType") ?? GetString(root, "CardBrand"),
-            CardId: GetString(root, "CardId"));
+            CardId: GetString(root, "CardId"),
+            AccountToken: GetString(root, "AccountToken") ?? GetNestedString(root, "Data", "AccountToken"),
+            RequestKey: GetString(root, "RequestKey") ?? GetNestedString(root, "Data", "RequestKey"));
+    }
+
+    private static string? GetNestedString(
+        JsonElement root,
+        string objectName,
+        string propertyName)
+    {
+        if (!TryGetProperty(root, objectName, out var nested) ||
+            nested.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return GetString(nested, propertyName);
     }
 
     private static void AddIfSet(
@@ -403,12 +641,17 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             return;
         }
 
+        var errorCode = GetString(root, "ErrorCode");
+        var details = GetString(root, "Details");
         var message = GetString(root, "Message")
-            ?? GetString(root, "Details")
-            ?? GetString(root, "ErrorCode")
+            ?? details
+            ?? errorCode
             ?? "unknown error";
 
-        throw new TBankException($"T-Bank {operation} failed: {message}");
+        throw new TBankException(
+            $"T-Bank {operation} failed: {message}",
+            providerErrorCode: errorCode,
+            providerDetails: details);
     }
 
     private static string? GetString(JsonElement root, string name)

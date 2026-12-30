@@ -9,6 +9,26 @@ namespace EBikeRental.UnitTests;
 public sealed class TBankClientTests
 {
     [Fact]
+    public async Task GetStateAsync_TransactionNotFoundExposesProviderError()
+    {
+        var client = CreateClient("""
+        {
+          "Success": false,
+          "ErrorCode": "8",
+          "Message": "Неверный статус транзакции.",
+          "Details": "Транзакция не найдена."
+        }
+        """);
+
+        var exception = await Assert.ThrowsAsync<TBankException>(
+            () => client.GetStateAsync("9917999163"));
+
+        Assert.Equal("8", exception.ProviderErrorCode);
+        Assert.Equal("Транзакция не найдена.", exception.ProviderDetails);
+        Assert.Contains("Неверный статус транзакции.", exception.Message);
+    }
+
+    [Fact]
     public async Task GetStateAsync_ParsesConfirmedPaymentWithoutCardMask()
     {
         var client = CreateClient("""
@@ -271,6 +291,201 @@ public sealed class TBankClientTests
         Assert.Equal("0", card.CardType);
     }
 
+    [Fact]
+    public async Task InitAsync_SbpUsesQrDataWithoutCardInitiatorType()
+    {
+        var orderId = Guid.NewGuid();
+        var handler = new CapturingHttpMessageHandler("""
+        {
+          "Success": true,
+          "ErrorCode": "0",
+          "Status": "NEW",
+          "PaymentId": "pay-sbp-1"
+        }
+        """);
+        var client = new TBankClient(
+            new HttpClient(handler),
+            new TBankOptions { TerminalKey = "TBankTest", Password = "secret" });
+
+        var session = await client.InitAsync(new TBankInitRequest(
+            orderId,
+            42000,
+            "Оплата аренды",
+            Recurrent: true,
+            Method: TBankPaymentMethod.Sbp));
+
+        Assert.Equal("pay-sbp-1", session.PaymentId);
+        Assert.Equal(string.Empty, session.PaymentUrl);
+        using var request = JsonDocument.Parse(handler.LastRequestBody!);
+        var root = request.RootElement;
+        Assert.Equal("Y", root.GetProperty("Recurrent").GetString());
+        Assert.Equal("true", root.GetProperty("DATA").GetProperty("QR").GetString());
+        Assert.False(root.GetProperty("DATA").TryGetProperty("OperationInitiatorType", out _));
+        Assert.False(root.TryGetProperty("CustomerKey", out _));
+    }
+
+    [Fact]
+    public async Task InitAsync_SbpWithoutRecurringOmitsRecurrent()
+    {
+        var handler = new CapturingHttpMessageHandler("""
+        {
+          "Success": true,
+          "ErrorCode": "0",
+          "Status": "NEW",
+          "PaymentId": "pay-sbp-1"
+        }
+        """);
+        var client = new TBankClient(
+            new HttpClient(handler),
+            new TBankOptions { TerminalKey = "TBankTest", Password = "secret" });
+
+        await client.InitAsync(new TBankInitRequest(
+            Guid.NewGuid(),
+            42000,
+            "Оплата аренды",
+            Recurrent: false,
+            Method: TBankPaymentMethod.Sbp));
+
+        using var request = JsonDocument.Parse(handler.LastRequestBody!);
+        var root = request.RootElement;
+        Assert.False(root.TryGetProperty("Recurrent", out _));
+        Assert.Equal("true", root.GetProperty("DATA").GetProperty("QR").GetString());
+    }
+
+    [Fact]
+    public async Task InitAsync_SbpBindingUnavailableRetriesRegularQrPayment()
+    {
+        var handler = new SequenceHttpMessageHandler(
+            """
+            {
+              "Success": false,
+              "ErrorCode": "5",
+              "Message": "Обратитесь в поддержку, чтобы уточнить детали"
+            }
+            """,
+            """
+            {
+              "Success": true,
+              "ErrorCode": "0",
+              "Status": "NEW",
+              "PaymentId": "pay-sbp-fallback",
+              "PaymentURL": "https://pay.tbank.test/fallback"
+            }
+            """);
+        var client = new TBankClient(
+            new HttpClient(handler),
+            new TBankOptions { TerminalKey = "TBankTest", Password = "secret" });
+
+        var session = await client.InitAsync(new TBankInitRequest(
+            Guid.NewGuid(),
+            42000,
+            "Оплата аренды",
+            Recurrent: true,
+            Method: TBankPaymentMethod.Sbp));
+
+        Assert.Equal("pay-sbp-fallback", session.PaymentId);
+        Assert.Equal(2, handler.RequestBodies.Count);
+        using var first = JsonDocument.Parse(handler.RequestBodies[0]);
+        using var second = JsonDocument.Parse(handler.RequestBodies[1]);
+        Assert.Equal("Y", first.RootElement.GetProperty("Recurrent").GetString());
+        Assert.False(second.RootElement.TryGetProperty("Recurrent", out _));
+        Assert.Equal(
+            "true",
+            second.RootElement.GetProperty("DATA").GetProperty("QR").GetString());
+    }
+
+    [Fact]
+    public async Task GetQrAsync_SendsSbpPayloadRequestAndReturnsDataAndRequestKey()
+    {
+        var handler = new CapturingHttpMessageHandler("""
+        {
+          "Success": true,
+          "ErrorCode": "0",
+          "TerminalKey": "TBankTest",
+          "OrderId": "order-1",
+          "Data": "https://qr.nspk.ru/test",
+          "PaymentId": "pay-sbp-1",
+          "RequestKey": "request-key-1"
+        }
+        """);
+        var client = new TBankClient(
+            new HttpClient(handler),
+            new TBankOptions { TerminalKey = "TBankTest", Password = "secret" });
+
+        var qr = await client.GetQrAsync("pay-sbp-1");
+
+        Assert.Equal("https://qr.nspk.ru/test", qr.Payload);
+        Assert.Equal("request-key-1", qr.RequestKey);
+        using var request = JsonDocument.Parse(handler.LastRequestBody!);
+        var root = request.RootElement;
+        Assert.Equal("pay-sbp-1", root.GetProperty("PaymentId").GetString());
+        Assert.Equal("PAYLOAD", root.GetProperty("DataType").GetString());
+        Assert.Equal("SBP", root.GetProperty("PaymentMethod").GetString());
+    }
+
+    [Fact]
+    public async Task GetAddAccountQrStateAsync_ParsesActiveAccountToken()
+    {
+        var handler = new CapturingHttpMessageHandler("""
+        {
+          "Success": true,
+          "ErrorCode": "0",
+          "TerminalKey": "TBankTest",
+          "RequestKey": "request-key-1",
+          "Status": "ACTIVE",
+          "AccountToken": "account-token-1",
+          "BankMemberId": "bank-1",
+          "BankMemberName": "Сбербанк"
+        }
+        """);
+        var client = new TBankClient(
+            new HttpClient(handler),
+            new TBankOptions { TerminalKey = "TBankTest", Password = "secret" });
+
+        var state = await client.GetAddAccountQrStateAsync("request-key-1");
+
+        Assert.NotNull(state);
+        Assert.True(state!.Active);
+        Assert.Equal("account-token-1", state.AccountToken);
+        Assert.Equal("bank-1", state.BankMemberId);
+        Assert.Equal("Сбербанк", state.BankMemberName);
+        using var request = JsonDocument.Parse(handler.LastRequestBody!);
+        var root = request.RootElement;
+        Assert.Equal("request-key-1", root.GetProperty("RequestKey").GetString());
+        Assert.Equal("SBP", root.GetProperty("PaymentMethod").GetString());
+    }
+
+    [Fact]
+    public async Task ChargeQrAsync_SendsAccountTokenAndReturnsConfirmedState()
+    {
+        var handler = new CapturingHttpMessageHandler("""
+        {
+          "Success": true,
+          "ErrorCode": "0",
+          "TerminalKey": "TBankTest",
+          "PaymentId": "pay-sbp-2",
+          "OrderId": "order-2",
+          "Status": "CONFIRMED"
+        }
+        """);
+        var client = new TBankClient(
+            new HttpClient(handler),
+            new TBankOptions { TerminalKey = "TBankTest", Password = "secret" });
+
+        var state = await client.ChargeQrAsync(new TBankChargeQrRequest(
+            "pay-sbp-2",
+            "account-token-1"));
+
+        Assert.True(state.Confirmed);
+        Assert.False(state.Failed);
+        Assert.Equal("pay-sbp-2", state.PaymentId);
+        using var request = JsonDocument.Parse(handler.LastRequestBody!);
+        var root = request.RootElement;
+        Assert.Equal("pay-sbp-2", root.GetProperty("PaymentId").GetString());
+        Assert.Equal("account-token-1", root.GetProperty("AccountToken").GetString());
+        Assert.Equal("SBP", root.GetProperty("PaymentMethod").GetString());
+    }
+
     private static TBankClient CreateClient(string responseJson)
     {
         var handler = new StubHttpMessageHandler(() =>
@@ -315,6 +530,32 @@ public sealed class TBankClientTests
             {
                 Content = new StringContent(
                     responseJson,
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        }
+    }
+
+    private sealed class SequenceHttpMessageHandler(params string[] responses)
+        : HttpMessageHandler
+    {
+        private int index;
+
+        public List<string> RequestBodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestBodies.Add(request.Content is null
+                ? string.Empty
+                : await request.Content.ReadAsStringAsync(cancellationToken));
+
+            var response = responses[Math.Min(index++, responses.Length - 1)];
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    response,
                     Encoding.UTF8,
                     "application/json")
             };

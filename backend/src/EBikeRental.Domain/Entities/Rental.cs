@@ -10,6 +10,7 @@ public sealed class Rental
     public Guid ContractDocumentId { get; set; }
     public int DailyPriceKop { get; set; }
     public int DepositKop { get; set; }
+    public PaymentMethodType PaymentMethodType { get; set; } = PaymentMethodType.Sbp;
     public DateOnly StartDate { get; set; }
     public int TermDays { get; set; } = 1;
     public DateTimeOffset StartedAt { get; set; }

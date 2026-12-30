@@ -242,6 +242,8 @@ CREATE TABLE rentals (
     contract_document_id    uuid NOT NULL REFERENCES signable_documents(id),
     daily_price_kop         int NOT NULL,                     -- цена за сутки, зафиксированная в договоре
     deposit_kop             int NOT NULL DEFAULT 0,
+    payment_method_type     varchar(20) NOT NULL DEFAULT 'sbp'
+                            CHECK (payment_method_type IN ('card','sbp')),
     start_date              date NOT NULL,                    -- дата начала первого периода аренды
     term_days               int NOT NULL DEFAULT 1
                             CHECK (term_days BETWEEN 1 AND 365),
@@ -297,6 +299,8 @@ CREATE TABLE payment_methods (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id         uuid NOT NULL REFERENCES users(id),
     provider        varchar(30) NOT NULL,
+    method_type     varchar(20) NOT NULL DEFAULT 'card'
+                    CHECK (method_type IN ('card','sbp')),
     token           varchar(255) NOT NULL,                    -- токен провайдера, не номер карты
     card_mask       varchar(19),
     card_brand      varchar(20),
@@ -309,6 +313,8 @@ CREATE TABLE payments (
     user_id         uuid NOT NULL REFERENCES users(id),
     rental_id       uuid NOT NULL REFERENCES rentals(id),
     method_id       uuid REFERENCES payment_methods(id),
+    method_type     varchar(20) NOT NULL DEFAULT 'card'
+                    CHECK (method_type IN ('card','sbp')),
     kind            varchar(20) NOT NULL
                     CHECK (kind IN ('daily','deposit_hold','deposit_release','refund','penalty')),
     period_start    date,                                     -- начало оплаченного периода (сутки)
@@ -317,6 +323,7 @@ CREATE TABLE payments (
     status          varchar(20) NOT NULL
                     CHECK (status IN ('pending','succeeded','failed')),
     provider_tx_id  varchar(100),                             -- PaymentId в T-Bank
+    sbp_request_key varchar(255),                             -- RequestKey привязки счёта СБП
     payment_url     text,                                     -- ссылка на оплату / QR
     paid_at         timestamptz,
     receipt_url     text,                                     -- чек по 54-ФЗ
@@ -325,6 +332,7 @@ CREATE TABLE payments (
 CREATE INDEX idx_payments_rental ON payments(rental_id, period_start);
 CREATE INDEX idx_payments_user   ON payments(user_id, created_at DESC);
 CREATE INDEX idx_payments_pending ON payments(created_at) WHERE status = 'pending';
+CREATE INDEX idx_payments_sbp_request_key ON payments(sbp_request_key) WHERE sbp_request_key IS NOT NULL;
 CREATE UNIQUE INDEX uq_payments_active_period
     ON payments(rental_id, period_start)
     WHERE status IN ('pending', 'succeeded') AND period_start IS NOT NULL;

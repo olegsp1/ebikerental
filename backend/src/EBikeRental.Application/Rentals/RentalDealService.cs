@@ -91,7 +91,8 @@ public sealed class RentalDealService(
 {
     private const int MaxDays = 365;
     private const int PendingBatchSize = 50;
-    private const string CardProvider = "tbank";
+    private const string PaymentProvider = "tbank";
+    private const int MaxProviderDescriptionLength = 140;
     private const int MaxReturnTextLength = 2000;
 
     public async Task<RentalDealView?> CreateAsync(
@@ -175,6 +176,7 @@ public sealed class RentalDealService(
             BikeId = bike.Id,
             DailyPriceKop = bike.DailyPriceKop,
             DepositKop = bike.DepositKop,
+            PaymentMethodType = command.PaymentMethodType,
             StartDate = periodStart,
             TermDays = days,
             StartedAt = now,
@@ -387,7 +389,7 @@ public sealed class RentalDealService(
                 !HasLinkedMethod(succeededPayment))
             {
                 // Older successful payments (or a notification race) may have no
-                // payment method linked yet. Try to recover the saved card.
+                // payment method linked yet. Try to recover the saved card/SBP account.
                 await AttachPaymentMethodAsync(
                     succeededPayment,
                     new TBankPaymentState(
@@ -434,16 +436,13 @@ public sealed class RentalDealService(
 
         if (payment.Status == PaymentStatus.Pending)
         {
-            // Development-only shortcut: emulate a successful parent payment and a
-            // saved card so the recurring flow can be exercised locally.
-            var sandboxState = new TBankPaymentState(
-                payment.ProviderTxId ?? payment.Id.ToString("N"),
-                "CONFIRMED",
-                Confirmed: true,
-                Failed: false,
-                RebillId: $"sandbox-{payment.Id:N}",
-                CardMask: "0000 **** **** 0000");
-            await MarkPaymentSucceededAsync(rental, payment, sandboxState, cancellationToken);
+            // Development-only shortcut: emulate a successful payment and a saved
+            // payment method so the recurring flow can be exercised locally.
+            await MarkPaymentSucceededAsync(
+                rental,
+                payment,
+                BuildSandboxConfirmedState(payment),
+                cancellationToken);
         }
 
         return await ToViewAsync(rental, payment, cancellationToken);
@@ -479,6 +478,9 @@ public sealed class RentalDealService(
         }
 
         var isInitial = IsInitialPayment(rental, failedPayment);
+        var methodType = isInitial
+            ? rental.PaymentMethodType
+            : failedPayment.MethodType;
         var periodStart = failedPayment.PeriodStart
             ?? (isInitial ? rental.StartDate : rental.NextPaymentDue ?? rental.StartDate);
         var periodEnd = failedPayment.PeriodEnd
@@ -496,8 +498,13 @@ public sealed class RentalDealService(
             Id = Guid.NewGuid(),
             UserId = rental.UserId,
             RentalId = rental.Id,
-            MethodId = isInitial ? null : failedPayment.MethodId,
-            Method = isInitial ? null : failedPayment.Method,
+            MethodId = isInitial || methodType == PaymentMethodType.Sbp
+                ? null
+                : failedPayment.MethodId,
+            Method = isInitial || methodType == PaymentMethodType.Sbp
+                ? null
+                : failedPayment.Method,
+            MethodType = methodType,
             Kind = PaymentKind.Daily,
             PeriodStart = periodStart,
             PeriodEnd = periodEnd,
@@ -530,17 +537,29 @@ public sealed class RentalDealService(
         try
         {
             var session = await tbank.InitAsync(
-                new TBankInitRequest(
-                    payment.Id,
-                    amountKop,
+                BuildInitRequest(
+                    payment,
+                    methodType,
                     description,
-                    Recurrent: isInitial,
-                    CustomerKey: isInitial ? rental.UserId.ToString("N") : null,
-                    OperationInitiatorType: isInitial ? "1" : "0"),
+                    recurrent: isInitial,
+                    customerKey: methodType == PaymentMethodType.Card && isInitial
+                        ? rental.UserId.ToString("N")
+                        : null,
+                    operationInitiatorType: methodType == PaymentMethodType.Card
+                        ? (isInitial ? "1" : "0")
+                        : null),
                 cancellationToken);
 
             payment.ProviderTxId = session.PaymentId;
-            payment.PaymentUrl = session.PaymentUrl;
+            if (methodType == PaymentMethodType.Sbp)
+            {
+                await AttachSbpQrAsync(payment, cancellationToken);
+            }
+            else
+            {
+                payment.PaymentUrl = session.PaymentUrl;
+            }
+
             await rentals.SaveChangesAsync(cancellationToken);
         }
         catch
@@ -586,14 +605,11 @@ public sealed class RentalDealService(
 
         if (payment.Status == PaymentStatus.Pending)
         {
-            var sandboxState = new TBankPaymentState(
-                payment.ProviderTxId ?? payment.Id.ToString("N"),
-                "CONFIRMED",
-                Confirmed: true,
-                Failed: false,
-                RebillId: $"sandbox-{payment.Id:N}",
-                CardMask: "0000 **** **** 0000");
-            await MarkPaymentSucceededAsync(rental, payment, sandboxState, cancellationToken);
+            await MarkPaymentSucceededAsync(
+                rental,
+                payment,
+                BuildSandboxConfirmedState(payment),
+                cancellationToken);
         }
 
         return await ToViewAsync(rental, payment, cancellationToken);
@@ -603,8 +619,23 @@ public sealed class RentalDealService(
         TBankPaymentNotification notification,
         CancellationToken cancellationToken = default)
     {
+        var notificationType = notification.NotificationType?.Trim().ToUpperInvariant();
+        if (notificationType == "LINKACCOUNT")
+        {
+            return await ProcessSbpAccountLinkNotificationAsync(
+                notification,
+                cancellationToken);
+        }
+
         if (!TryParseOrderId(notification.OrderId, out var paymentId))
         {
+            if (!string.IsNullOrWhiteSpace(notification.RequestKey))
+            {
+                return await ProcessSbpAccountLinkNotificationAsync(
+                    notification,
+                    cancellationToken);
+            }
+
             return false;
         }
 
@@ -640,7 +671,9 @@ public sealed class RentalDealService(
             RebillId: notification.RebillId,
             CardMask: notification.Pan,
             CardBrand: notification.CardType,
-            CardId: notification.CardId);
+            CardId: notification.CardId,
+            AccountToken: notification.AccountToken,
+            RequestKey: notification.RequestKey ?? payment.SbpRequestKey);
 
         if (status == "AUTHORIZED")
         {
@@ -663,6 +696,43 @@ public sealed class RentalDealService(
         if (failed && payment.Status == PaymentStatus.Pending)
         {
             await MarkPaymentFailedAsync(rental, payment, cancellationToken);
+        }
+
+        return true;
+    }
+
+    private async Task<bool> ProcessSbpAccountLinkNotificationAsync(
+        TBankPaymentNotification notification,
+        CancellationToken cancellationToken)
+    {
+        Payment? payment = null;
+        if (!string.IsNullOrWhiteSpace(notification.RequestKey))
+        {
+            payment = await rentals.GetPaymentBySbpRequestKeyAsync(
+                notification.RequestKey,
+                cancellationToken);
+        }
+
+        if (payment is null &&
+            TryParseOrderId(notification.OrderId, out var orderPaymentId))
+        {
+            payment = await rentals.GetPaymentAsync(orderPaymentId, cancellationToken);
+        }
+
+        if (payment is null)
+        {
+            return false;
+        }
+
+        var status = notification.Status?.Trim().ToUpperInvariant();
+        if (!IsFailedProviderStatus(status) &&
+            !string.IsNullOrWhiteSpace(notification.AccountToken))
+        {
+            await AttachSbpPaymentMethodAsync(
+                payment,
+                notification.AccountToken,
+                cancellationToken);
+            await rentals.SaveChangesAsync(cancellationToken);
         }
 
         return true;
@@ -838,7 +908,17 @@ public sealed class RentalDealService(
             payment is { Status: PaymentStatus.Pending } &&
             !string.IsNullOrWhiteSpace(payment.ProviderTxId))
         {
-            var state = await tbank.GetStateAsync(payment.ProviderTxId, cancellationToken);
+            TBankPaymentState? state;
+            try
+            {
+                state = await tbank.GetStateAsync(payment.ProviderTxId, cancellationToken);
+            }
+            catch (TBankException exception) when (IsTransactionNotFound(exception))
+            {
+                // The payment was created by another terminal/configuration and
+                // cannot be confirmed by the current provider account.
+                state = null;
+            }
 
             if (state is { Confirmed: true })
             {
@@ -1064,6 +1144,7 @@ public sealed class RentalDealService(
         var periodStart = rental.StartDate;
         var periodEnd = periodStart.AddDays(rental.TermDays - 1);
         var amountKop = CalculatePeriodAmount(rental);
+        var methodType = rental.PaymentMethodType;
         var contractNumber = (await ResolveFrameworkContractReferenceAsync(
             rental.ContractDocumentId,
             rental,
@@ -1073,6 +1154,7 @@ public sealed class RentalDealService(
             Id = Guid.NewGuid(),
             UserId = rental.UserId,
             RentalId = rental.Id,
+            MethodType = methodType,
             Kind = PaymentKind.Daily,
             PeriodStart = periodStart,
             PeriodEnd = periodEnd,
@@ -1092,17 +1174,27 @@ public sealed class RentalDealService(
         try
         {
             var session = await tbank.InitAsync(
-                new TBankInitRequest(
-                    payment.Id,
-                    amountKop,
+                BuildInitRequest(
+                    payment,
+                    methodType,
                     $"Прокат велосипеда «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.",
-                    Recurrent: true,
-                    CustomerKey: rental.UserId.ToString("N"),
-                    OperationInitiatorType: "1"),
+                    recurrent: true,
+                    customerKey: methodType == PaymentMethodType.Card
+                        ? rental.UserId.ToString("N")
+                        : null,
+                    operationInitiatorType: methodType == PaymentMethodType.Card ? "1" : null),
                 cancellationToken);
 
             payment.ProviderTxId = session.PaymentId;
-            payment.PaymentUrl = session.PaymentUrl;
+            if (methodType == PaymentMethodType.Sbp)
+            {
+                await AttachSbpQrAsync(payment, cancellationToken);
+            }
+            else
+            {
+                payment.PaymentUrl = session.PaymentUrl;
+            }
+
             await rentals.SaveChangesAsync(cancellationToken);
         }
         catch
@@ -1119,7 +1211,20 @@ public sealed class RentalDealService(
         Payment payment,
         CancellationToken cancellationToken)
     {
-        var state = await tbank.GetStateAsync(payment.ProviderTxId!, cancellationToken);
+        TBankPaymentState? state;
+        try
+        {
+            state = await tbank.GetStateAsync(payment.ProviderTxId!, cancellationToken);
+        }
+        catch (TBankException exception) when (IsTransactionNotFound(exception))
+        {
+            // A pending payment unknown to the current terminal cannot be
+            // confirmed anymore. Mark it failed so the customer/admin can retry
+            // the period with a fresh payment instead of getting a permanent 502.
+            await MarkPaymentFailedAsync(rental, payment, cancellationToken);
+            return;
+        }
+
         if (state is null)
         {
             return;
@@ -1133,6 +1238,24 @@ public sealed class RentalDealService(
         {
             await MarkPaymentFailedAsync(rental, payment, cancellationToken);
         }
+    }
+
+    private static bool IsTransactionNotFound(TBankException exception)
+    {
+        if (!string.Equals(exception.ProviderErrorCode, "8", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var details = exception.ProviderDetails;
+        if (!string.IsNullOrWhiteSpace(details))
+        {
+            return details.Contains("не найдена", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return exception.Message.Contains(
+            "Неверный статус транзакции",
+            StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task MarkPaymentSucceededAsync(
@@ -1179,11 +1302,82 @@ public sealed class RentalDealService(
                Guid.TryParse(value, out paymentId);
     }
 
+    private async Task AttachSbpQrAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        var qr = await tbank.GetQrAsync(payment.ProviderTxId!, cancellationToken);
+        payment.PaymentUrl = qr.Payload;
+        payment.SbpRequestKey = qr.RequestKey;
+    }
+
+    private static TBankInitRequest BuildInitRequest(
+        Payment payment,
+        PaymentMethodType methodType,
+        string description,
+        bool recurrent,
+        string? customerKey,
+        string? operationInitiatorType)
+    {
+        var limitedDescription = LimitDescription(description);
+        if (methodType == PaymentMethodType.Sbp)
+        {
+            return new TBankInitRequest(
+                payment.Id,
+                payment.AmountKop,
+                limitedDescription,
+                Recurrent: recurrent,
+                Method: TBankPaymentMethod.Sbp);
+        }
+
+        return new TBankInitRequest(
+            payment.Id,
+            payment.AmountKop,
+            limitedDescription,
+            Recurrent: recurrent,
+            CustomerKey: customerKey,
+            OperationInitiatorType: operationInitiatorType,
+            Method: TBankPaymentMethod.Card);
+    }
+
+    private static string LimitDescription(string value)
+        => value.Length <= MaxProviderDescriptionLength
+            ? value
+            : $"{value[..(MaxProviderDescriptionLength - 1)]}…";
+
+    private TBankPaymentState BuildSandboxConfirmedState(Payment payment)
+    {
+        if (payment.MethodType == PaymentMethodType.Sbp)
+        {
+            return new TBankPaymentState(
+                payment.ProviderTxId ?? payment.Id.ToString("N"),
+                "CONFIRMED",
+                Confirmed: true,
+                Failed: false,
+                AccountToken: $"sandbox-sbp-{payment.Id:N}",
+                RequestKey: payment.SbpRequestKey);
+        }
+
+        return new TBankPaymentState(
+            payment.ProviderTxId ?? payment.Id.ToString("N"),
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false,
+            RebillId: $"sandbox-{payment.Id:N}",
+            CardMask: "0000 **** **** 0000");
+    }
+
     private async Task AttachPaymentMethodAsync(
         Payment payment,
         TBankPaymentState state,
         CancellationToken cancellationToken)
     {
+        if (payment.MethodType == PaymentMethodType.Sbp)
+        {
+            await AttachSbpMethodFromStateAsync(payment, state, cancellationToken);
+            return;
+        }
+
         if (payment.Method is { } current &&
             !string.IsNullOrWhiteSpace(current.Token) &&
             (string.IsNullOrWhiteSpace(state.RebillId) ||
@@ -1218,7 +1412,7 @@ public sealed class RentalDealService(
 
         var method = await rentals.GetPaymentMethodByTokenAsync(
             payment.UserId,
-            CardProvider,
+            PaymentProvider,
             rebillId,
             cancellationToken);
 
@@ -1228,7 +1422,8 @@ public sealed class RentalDealService(
             {
                 Id = Guid.NewGuid(),
                 UserId = payment.UserId,
-                Provider = CardProvider,
+                Provider = PaymentProvider,
+                MethodType = PaymentMethodType.Card,
                 Token = rebillId,
                 CardMask = cardMask,
                 CardBrand = cardBrand,
@@ -1252,6 +1447,94 @@ public sealed class RentalDealService(
 
         payment.MethodId = method.Id;
         payment.Method = method;
+    }
+
+    private async Task AttachSbpMethodFromStateAsync(
+        Payment payment,
+        TBankPaymentState state,
+        CancellationToken cancellationToken)
+    {
+        var token = state.AccountToken;
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            var requestKey = !string.IsNullOrWhiteSpace(state.RequestKey)
+                ? state.RequestKey
+                : payment.SbpRequestKey;
+            if (!string.IsNullOrWhiteSpace(requestKey))
+            {
+                try
+                {
+                    var link = await tbank.GetAddAccountQrStateAsync(
+                        requestKey,
+                        cancellationToken);
+                    if (link is { Active: true } &&
+                        !string.IsNullOrWhiteSpace(link.AccountToken))
+                    {
+                        token = link.AccountToken;
+                    }
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // A temporary provider failure must not prevent recording the
+                    // confirmed payment; the poller retries linking on later ticks.
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return;
+        }
+
+        await AttachSbpPaymentMethodAsync(payment, token, cancellationToken);
+    }
+
+    private async Task AttachSbpPaymentMethodAsync(
+        Payment payment,
+        string accountToken,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(accountToken))
+        {
+            return;
+        }
+
+        if (payment.Method is { MethodType: PaymentMethodType.Sbp } current &&
+            string.Equals(current.Token, accountToken, StringComparison.Ordinal))
+        {
+            payment.MethodId = current.Id;
+            payment.MethodType = PaymentMethodType.Sbp;
+            return;
+        }
+
+        var method = await rentals.GetPaymentMethodByTokenAsync(
+            payment.UserId,
+            PaymentProvider,
+            accountToken,
+            cancellationToken);
+
+        if (method is null)
+        {
+            method = new PaymentMethod
+            {
+                Id = Guid.NewGuid(),
+                UserId = payment.UserId,
+                Provider = PaymentProvider,
+                MethodType = PaymentMethodType.Sbp,
+                Token = accountToken,
+                IsDefault = true,
+                CreatedAt = clock.GetUtcNow()
+            };
+            await rentals.AddPaymentMethodAsync(method, cancellationToken);
+        }
+        else
+        {
+            method.MethodType = PaymentMethodType.Sbp;
+        }
+
+        payment.MethodId = method.Id;
+        payment.Method = method;
+        payment.MethodType = PaymentMethodType.Sbp;
     }
 
     private static void UpdateMethodDetails(PaymentMethod method, TBankPaymentState state)
@@ -1393,10 +1676,87 @@ public sealed class RentalDealService(
         var method = latestSucceeded?.Method;
         if (method is null || string.IsNullOrWhiteSpace(method.Token))
         {
-            return null;
+            // No saved card/SBP account (for example, the terminal does not
+            // support SBP autopayments or binding failed). Issue a regular
+            // payment link/QR for the due period instead of leaving the rental
+            // unpaid with no way to renew it.
+            return await CreateRenewalPaymentAsync(rental, due, cancellationToken);
         }
 
         return await ChargeRenewalAsync(rental, due, method, cancellationToken);
+    }
+
+    private async Task<Payment?> CreateRenewalPaymentAsync(
+        Rental rental,
+        DateOnly due,
+        CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var methodType = rental.PaymentMethodType;
+        var contractNumber = (await ResolveFrameworkContractReferenceAsync(
+            rental.ContractDocumentId,
+            rental,
+            cancellationToken)).Number;
+        var payment = new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = rental.UserId,
+            RentalId = rental.Id,
+            MethodId = null,
+            Method = null,
+            MethodType = methodType,
+            Kind = PaymentKind.Daily,
+            PeriodStart = due,
+            PeriodEnd = due.AddDays(rental.TermDays - 1),
+            AmountKop = CalculatePeriodAmount(rental),
+            Status = PaymentStatus.Pending,
+            CreatedAt = now
+        };
+
+        if (!await rentals.TryAddPaymentAsync(payment, cancellationToken))
+        {
+            return await rentals.GetPaymentForPeriodAsync(
+                rental.Id,
+                due,
+                cancellationToken);
+        }
+
+        try
+        {
+            var session = await tbank.InitAsync(
+                BuildInitRequest(
+                    payment,
+                    methodType,
+                    $"Продление аренды «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.",
+                    recurrent: false,
+                    customerKey: null,
+                    operationInitiatorType: methodType == PaymentMethodType.Card ? "0" : null),
+                cancellationToken);
+
+            payment.ProviderTxId = session.PaymentId;
+            if (methodType == PaymentMethodType.Sbp)
+            {
+                await AttachSbpQrAsync(payment, cancellationToken);
+            }
+            else
+            {
+                payment.PaymentUrl = session.PaymentUrl;
+            }
+
+            await rentals.SaveChangesAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await MarkUnchargedRenewalFailedAsync(payment);
+            throw;
+        }
+        catch (Exception)
+        {
+            await MarkUnchargedRenewalFailedAsync(payment);
+            return payment;
+        }
+
+        return payment;
     }
 
     private async Task<Payment?> ChargeRenewalAsync(
@@ -1406,6 +1766,7 @@ public sealed class RentalDealService(
         CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
+        var methodType = method.MethodType;
         var contractNumber = (await ResolveFrameworkContractReferenceAsync(
             rental.ContractDocumentId,
             rental,
@@ -1417,6 +1778,7 @@ public sealed class RentalDealService(
             RentalId = rental.Id,
             MethodId = method.Id,
             Method = method,
+            MethodType = methodType,
             Kind = PaymentKind.Daily,
             PeriodStart = due,
             PeriodEnd = due.AddDays(rental.TermDays - 1),
@@ -1439,11 +1801,13 @@ public sealed class RentalDealService(
         try
         {
             var session = await tbank.InitAsync(
-                new TBankInitRequest(
-                    payment.Id,
-                    payment.AmountKop,
+                BuildInitRequest(
+                    payment,
+                    methodType,
                     $"Продление аренды «{rental.Bike.Name}» на {rental.TermDays} сут. по договору {contractNumber}.",
-                    OperationInitiatorType: "R"),
+                    recurrent: false,
+                    customerKey: null,
+                    operationInitiatorType: methodType == PaymentMethodType.Card ? "R" : null),
                 cancellationToken);
 
             // Save the provider payment id before Charge: if the charge request
@@ -1467,9 +1831,13 @@ public sealed class RentalDealService(
         TBankPaymentState? state;
         try
         {
-            state = await tbank.ChargeAsync(
-                new TBankChargeRequest(payment.ProviderTxId!, method.Token),
-                cancellationToken);
+            state = methodType == PaymentMethodType.Sbp
+                ? await tbank.ChargeQrAsync(
+                    new TBankChargeQrRequest(payment.ProviderTxId!, method.Token),
+                    cancellationToken)
+                : await tbank.ChargeAsync(
+                    new TBankChargeRequest(payment.ProviderTxId!, method.Token),
+                    cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1657,11 +2025,14 @@ public sealed class RentalDealService(
             ? payment
             : await rentals.GetLatestSucceededPaymentAsync(rental.Id, cancellationToken);
         var linkedMethod = succeededPayment?.Method;
-        // T-Bank GetState returns RebillId but may omit card details (Pan/CardType),
-        // so a saved payment method token means the card is linked even without a mask.
+        // T-Bank GetState returns a saved method token but may omit details
+        // (card mask, bank name), so a token means autopayment is linked.
         var cardLinked = linkedMethod is not null &&
             !string.IsNullOrWhiteSpace(linkedMethod.Token);
         var cardMask = linkedMethod?.CardMask;
+        var paymentMethod = (linkedMethod?.MethodType ?? rental.PaymentMethodType)
+            .ToString()
+            .ToLowerInvariant();
         var rentalPeriodStart = rental.StartDate;
         var rentalPeriodEnd = succeededPayment?.PeriodEnd ?? periodEnd;
         var paymentUrl = payment is { Status: PaymentStatus.Pending }
@@ -1692,6 +2063,7 @@ public sealed class RentalDealService(
             rental.Status.ToString().ToLowerInvariant(),
             payment?.Id ?? Guid.Empty,
             payment?.Status.ToString().ToLowerInvariant() ?? "missing",
+            paymentMethod,
             paymentUrl,
             string.IsNullOrWhiteSpace(paymentUrl)
                 ? null

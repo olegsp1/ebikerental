@@ -432,7 +432,8 @@ public sealed class RentalDealServiceTests
                 fixture.User.Id,
                 fixture.Bike.Id,
                 new DateOnly(2026, 12, 10),
-                Days: 14),
+                Days: 14,
+                PaymentMethodType: PaymentMethodType.Card),
             null,
             null);
         var rental = Assert.Single(fixture.Rentals.Rentals);
@@ -755,6 +756,30 @@ public sealed class RentalDealServiceTests
         Assert.Equal("active", result!.Status);
         Assert.Equal("failed", result.PaymentStatus);
         Assert.Null(result.PaymentUrl);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_MarksPendingPaymentFailedWhenProviderTransactionNotFound()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 7);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+
+        fixture.TBank.StateException = new TBankException(
+            "T-Bank GetState failed: Неверный статус транзакции.",
+            providerErrorCode: "8",
+            providerDetails: "Транзакция не найдена.");
+
+        var result = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+        Assert.Equal("failed", result!.PaymentStatus);
+        Assert.Equal(RentalStatus.Active, rental.Status);
+        Assert.Equal(BikeStatus.Rented, fixture.Bike.Status);
     }
 
     [Fact]
@@ -1107,7 +1132,7 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
-    public async Task ProcessDueRenewalsAsync_DoesNotChargeWithoutSavedCard()
+    public async Task ProcessDueRenewalsAsync_WithoutSavedMethodCreatesPaymentLink()
     {
         var fixture = new Fixture();
         var (rental, _, _) = fixture.AddActiveRental(
@@ -1120,9 +1145,17 @@ public sealed class RentalDealServiceTests
         Assert.Equal(1, result.Checked);
         Assert.Equal(0, result.Succeeded);
         Assert.Equal(0, result.Failed);
-        Assert.Empty(fixture.TBank.InitRequests);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.False(init.Recurrent);
+        Assert.Equal("0", init.OperationInitiatorType);
         Assert.Empty(fixture.TBank.ChargeRequests);
-        Assert.Single(fixture.Rentals.Payments);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Pending, renewal.Status);
+        Assert.Equal("payment-1", renewal.ProviderTxId);
+        Assert.Equal("https://pay.tbank.test/1", renewal.PaymentUrl);
+        Assert.Equal(new DateOnly(2026, 12, 7), renewal.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 13), renewal.PeriodEnd);
         Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
         Assert.Equal(RentalStatus.Active, rental.Status);
     }
@@ -1584,6 +1617,232 @@ public sealed class RentalDealServiceTests
         Assert.Equal("980f366573bb670e21021482bdd89c50a6a1df33721a8195d118b210219731ca", first);
     }
 
+    [Fact]
+    public async Task CreateAsync_DefaultsToSbpPaymentMethod()
+    {
+        var fixture = new Fixture();
+
+        var result = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 7),
+            null,
+            null);
+
+        Assert.NotNull(result);
+        Assert.Equal("sbp", result!.PaymentMethod);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        Assert.Equal(PaymentMethodType.Sbp, rental.PaymentMethodType);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SbpInitialPayment_UsesQrAndLinksAccountFromState()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14, paymentMethodType: PaymentMethodType.Sbp);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+
+        var created = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(created);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+        Assert.Equal(PaymentMethodType.Sbp, payment.MethodType);
+        Assert.Equal("payment-1", payment.ProviderTxId);
+        Assert.Equal("request-payment-1", payment.SbpRequestKey);
+        Assert.Equal("https://qr.tbank.test/payment-1", payment.PaymentUrl);
+        Assert.Equal(1, fixture.TBank.GetQrCalls);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.Equal(TBankPaymentMethod.Sbp, init.Method);
+        Assert.True(init.Recurrent);
+        Assert.Null(init.OperationInitiatorType);
+        Assert.Null(init.CustomerKey);
+        Assert.True(init.Description.Length <= 140);
+        Assert.Equal("sbp", created!.PaymentMethod);
+        Assert.Equal("https://qr.tbank.test/payment-1", created.PaymentUrl);
+        Assert.NotNull(created.QrCodeDataUrl);
+        Assert.False(created.CardLinked);
+
+        fixture.TBank.AccountLinkState = new TBankAccountLinkState(
+            "ACTIVE",
+            "sbp-account-1",
+            "bank-1",
+            "Сбербанк");
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false);
+
+        var confirmed = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(confirmed);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.Equal(1, fixture.TBank.GetAddAccountQrStateCalls);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal(PaymentMethodType.Sbp, method.MethodType);
+        Assert.Equal("sbp-account-1", method.Token);
+        Assert.Equal(method.Id, payment.MethodId);
+        Assert.True(confirmed!.CardLinked);
+        Assert.Null(confirmed.CardMask);
+        Assert.Equal("sbp", confirmed.PaymentMethod);
+        Assert.Equal(new DateOnly(2026, 12, 24), rental.NextPaymentDue);
+    }
+
+    [Fact]
+    public async Task PaymentNotification_SbpConfirmedLinksAccountTokenFromData()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14, paymentMethodType: PaymentMethodType.Sbp);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+
+        var handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: "payment-1",
+                OrderId: payment.Id.ToString("N"),
+                Status: "CONFIRMED",
+                Success: true,
+                AccountToken: "sbp-notification-token"));
+
+        Assert.True(handled);
+        Assert.Equal(PaymentStatus.Succeeded, payment.Status);
+        Assert.Equal(0, fixture.TBank.GetAddAccountQrStateCalls);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal(PaymentMethodType.Sbp, method.MethodType);
+        Assert.Equal("sbp-notification-token", method.Token);
+        Assert.Equal(method.Id, payment.MethodId);
+        Assert.Equal(new DateOnly(2026, 12, 24), rental.NextPaymentDue);
+    }
+
+    [Fact]
+    public async Task PaymentNotification_SbpLinkAccountNotificationLinksPayment()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 14, paymentMethodType: PaymentMethodType.Sbp);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        var payment = Assert.Single(fixture.Rentals.Payments);
+
+        var handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: null,
+                OrderId: null,
+                Status: "ACTIVE",
+                Success: true,
+                RequestKey: payment.SbpRequestKey,
+                AccountToken: "sbp-link-token",
+                NotificationType: "LINKACCOUNT"));
+
+        Assert.True(handled);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal(PaymentMethodType.Sbp, method.MethodType);
+        Assert.Equal("sbp-link-token", method.Token);
+        Assert.Equal(method.Id, payment.MethodId);
+    }
+
+    [Fact]
+    public async Task RetryPaymentAsync_SbpFailedInitialPaymentCreatesNewQrPayment()
+    {
+        var fixture = new Fixture();
+        await fixture.CreateDealAsync(days: 7, paymentMethodType: PaymentMethodType.Sbp);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        fixture.MarkPrimaryDocumentsSigned(rental);
+        await fixture.Service.RefreshAsync(rental.Id);
+        fixture.TBank.State = new TBankPaymentState("payment-1", "REJECTED", false, true);
+        await fixture.Service.RefreshAsync(rental.Id);
+
+        var result = await fixture.Service.RetryPaymentAsync(rental.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(2, fixture.Rentals.Payments.Count);
+        var retry = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentMethodType.Sbp, retry.MethodType);
+        Assert.Equal("payment-2", retry.ProviderTxId);
+        Assert.Equal("request-payment-2", retry.SbpRequestKey);
+        Assert.Equal("https://qr.tbank.test/payment-2", retry.PaymentUrl);
+        Assert.Equal(2, fixture.TBank.GetQrCalls);
+        Assert.Equal(TBankPaymentMethod.Sbp, fixture.TBank.InitRequests[1].Method);
+        Assert.True(fixture.TBank.InitRequests[1].Recurrent);
+        Assert.Equal("pending", result!.PaymentStatus);
+        Assert.Equal("https://qr.tbank.test/payment-2", result.PaymentUrl);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_SbpChargesLinkedAccountViaChargeQr()
+    {
+        var fixture = new Fixture();
+        var (rental, _, method) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            paymentMethodType: PaymentMethodType.Sbp);
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.Equal(TBankPaymentMethod.Sbp, init.Method);
+        Assert.False(init.Recurrent);
+        Assert.Null(init.OperationInitiatorType);
+        Assert.Empty(fixture.TBank.ChargeRequests);
+        var charge = Assert.Single(fixture.TBank.ChargeQrRequests);
+        Assert.Equal("payment-1", charge.PaymentId);
+        Assert.Equal(method.Token, charge.AccountToken);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentStatus.Succeeded, renewal.Status);
+        Assert.Equal(PaymentMethodType.Sbp, renewal.MethodType);
+        Assert.Equal(method.Id, renewal.MethodId);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+    }
+
+    [Fact]
+    public async Task ProcessDueRenewalsAsync_SbpWithoutLinkedAccountCreatesQrPayment()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            withPaymentMethod: false,
+            paymentMethodType: PaymentMethodType.Sbp);
+
+        var result = await fixture.Service.ProcessDueRenewalsAsync();
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.Equal(TBankPaymentMethod.Sbp, init.Method);
+        Assert.False(init.Recurrent);
+        Assert.Equal(1, fixture.TBank.GetQrCalls);
+        Assert.Empty(fixture.TBank.ChargeQrRequests);
+        var renewal = fixture.Rentals.Payments[1];
+        Assert.Equal(PaymentMethodType.Sbp, renewal.MethodType);
+        Assert.Equal(PaymentStatus.Pending, renewal.Status);
+        Assert.Equal("payment-1", renewal.ProviderTxId);
+        Assert.Equal("https://qr.tbank.test/payment-1", renewal.PaymentUrl);
+        Assert.Equal("request-payment-1", renewal.SbpRequestKey);
+        Assert.Equal(new DateOnly(2026, 12, 7), rental.NextPaymentDue);
+
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false);
+        var confirmed = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(confirmed);
+        Assert.Equal(PaymentStatus.Succeeded, renewal.Status);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+        Assert.Equal("succeeded", confirmed!.PaymentStatus);
+    }
+
     private sealed class Fixture
     {
         public Fixture(DateTimeOffset? now = null)
@@ -1643,14 +1902,16 @@ public sealed class RentalDealServiceTests
 
         public async Task<RentalDealView> CreateDealAsync(
             DateOnly? startDate = null,
-            int days = 7)
+            int days = 7,
+            PaymentMethodType paymentMethodType = PaymentMethodType.Card)
         {
             var result = await Service.CreateAsync(
                 new CreateRentalDealCommand(
                     User.Id,
                     Bike.Id,
                     startDate ?? new DateOnly(2026, 12, 10),
-                    days),
+                    days,
+                    PaymentMethodType: paymentMethodType),
                 null,
                 null);
             Assert.NotNull(result);
@@ -1695,7 +1956,8 @@ public sealed class RentalDealServiceTests
             DateOnly startDate,
             int termDays,
             int batteryDailyPriceKop = 0,
-            bool withPaymentMethod = true)
+            bool withPaymentMethod = true,
+            PaymentMethodType paymentMethodType = PaymentMethodType.Card)
         {
             var contractDocument = new SignableDocument
             {
@@ -1737,6 +1999,7 @@ public sealed class RentalDealServiceTests
                 ContractDocument = contractDocument,
                 DailyPriceKop = Bike.DailyPriceKop,
                 DepositKop = Bike.DepositKop,
+                PaymentMethodType = paymentMethodType,
                 StartDate = startDate,
                 TermDays = termDays,
                 StartedAt = Now,
@@ -1778,9 +2041,16 @@ public sealed class RentalDealServiceTests
                     Id = Guid.NewGuid(),
                     UserId = User.Id,
                     Provider = "tbank",
-                    Token = "rebill-1",
-                    CardMask = "2200 **** **** 1234",
-                    CardBrand = "Visa",
+                    MethodType = paymentMethodType,
+                    Token = paymentMethodType == PaymentMethodType.Sbp
+                        ? "sbp-account-1"
+                        : "rebill-1",
+                    CardMask = paymentMethodType == PaymentMethodType.Card
+                        ? "2200 **** **** 1234"
+                        : null,
+                    CardBrand = paymentMethodType == PaymentMethodType.Card
+                        ? "Visa"
+                        : null,
                     IsDefault = true,
                     CreatedAt = Now
                 };
@@ -1793,6 +2063,7 @@ public sealed class RentalDealServiceTests
                     Id = Guid.Empty,
                     UserId = User.Id,
                     Provider = "tbank",
+                    MethodType = paymentMethodType,
                     Token = string.Empty
                 };
             }
@@ -1805,6 +2076,7 @@ public sealed class RentalDealServiceTests
                 RentalId = rental.Id,
                 MethodId = withPaymentMethod ? method.Id : null,
                 Method = withPaymentMethod ? method : null,
+                MethodType = paymentMethodType,
                 Kind = PaymentKind.Daily,
                 PeriodStart = startDate,
                 PeriodEnd = startDate.AddDays(termDays - 1),
@@ -2011,6 +2283,16 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
         {
             var payment = Payments.FirstOrDefault(item => item.Id == paymentId);
+            AttachMethod(payment);
+            return Task.FromResult(payment);
+        }
+
+        public Task<Payment?> GetPaymentBySbpRequestKeyAsync(
+            string requestKey,
+            CancellationToken cancellationToken = default)
+        {
+            var payment = Payments.FirstOrDefault(item =>
+                string.Equals(item.SbpRequestKey, requestKey, StringComparison.Ordinal));
             AttachMethod(payment);
             return Task.FromResult(payment);
         }
@@ -2368,15 +2650,23 @@ public sealed class RentalDealServiceTests
     {
         public List<TBankInitRequest> InitRequests { get; } = [];
         public List<TBankChargeRequest> ChargeRequests { get; } = [];
+        public List<TBankChargeQrRequest> ChargeQrRequests { get; } = [];
         public int InitCalls => InitRequests.Count;
         public int ChargeCalls => ChargeRequests.Count;
+        public int ChargeQrCalls => ChargeQrRequests.Count;
         public TBankPaymentState? State { get; set; }
         public TBankPaymentState? ChargeResult { get; set; }
+        public TBankPaymentState? ChargeQrResult { get; set; }
+        public TBankAccountLinkState? AccountLinkState { get; set; }
         public Exception? InitException { get; set; }
+        public Exception? StateException { get; set; }
         public Exception? ChargeException { get; set; }
+        public Exception? ChargeQrException { get; set; }
         public List<TBankCard> Cards { get; } = [];
         public int GetCardsCalls { get; private set; }
         public int GetStateCalls { get; private set; }
+        public int GetQrCalls { get; private set; }
+        public int GetAddAccountQrStateCalls { get; private set; }
 
         public Task<TBankPaymentSession> InitAsync(
             TBankInitRequest request,
@@ -2400,6 +2690,11 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
         {
             GetStateCalls++;
+            if (StateException is not null)
+            {
+                throw StateException;
+            }
+
             return Task.FromResult(State);
         }
 
@@ -2419,6 +2714,42 @@ public sealed class RentalDealServiceTests
                 Confirmed: true,
                 Failed: false,
                 RebillId: request.RebillId));
+        }
+
+        public Task<TBankQrSession> GetQrAsync(
+            string paymentId,
+            CancellationToken cancellationToken = default)
+        {
+            GetQrCalls++;
+            return Task.FromResult(new TBankQrSession(
+                $"https://qr.tbank.test/{paymentId}",
+                $"request-{paymentId}"));
+        }
+
+        public Task<TBankAccountLinkState?> GetAddAccountQrStateAsync(
+            string requestKey,
+            CancellationToken cancellationToken = default)
+        {
+            GetAddAccountQrStateCalls++;
+            return Task.FromResult(AccountLinkState);
+        }
+
+        public Task<TBankPaymentState> ChargeQrAsync(
+            TBankChargeQrRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            ChargeQrRequests.Add(request);
+            if (ChargeQrException is not null)
+            {
+                throw ChargeQrException;
+            }
+
+            return Task.FromResult(ChargeQrResult ?? new TBankPaymentState(
+                request.PaymentId,
+                "CONFIRMED",
+                Confirmed: true,
+                Failed: false,
+                AccountToken: request.AccountToken));
         }
 
         public Task<IReadOnlyList<TBankCard>> GetCardsAsync(

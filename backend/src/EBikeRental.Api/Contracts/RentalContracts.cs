@@ -7,7 +7,8 @@ public sealed record CreateRentalDealRequest(
     Guid BikeId,
     DateOnly? StartDate,
     int? Days,
-    IReadOnlyList<Guid>? BatteryIds = null);
+    IReadOnlyList<Guid>? BatteryIds = null,
+    string? PaymentMethod = null);
 
 public sealed record FinishRentalDealRequest(
     DateOnly ActualReturnDate,
@@ -44,6 +45,7 @@ public sealed record RentalDealResponse(
     string Status,
     Guid PaymentId,
     string PaymentStatus,
+    string PaymentMethod,
     string? PaymentUrl,
     string? QrCodeDataUrl,
     string? CardMask,
@@ -85,6 +87,7 @@ public sealed record RentalDealResponse(
         view.Status,
         view.PaymentId,
         view.PaymentStatus,
+        view.PaymentMethod,
         view.PaymentUrl,
         view.QrCodeDataUrl,
         view.CardMask,

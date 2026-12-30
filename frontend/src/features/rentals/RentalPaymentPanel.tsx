@@ -4,6 +4,7 @@ import { useShopInfo } from '../shop/useShopInfo'
 import {
   formatDateOnly,
   isReturnActPending,
+  paymentMethodLabel,
   paymentStatusLabel,
   recurringStatusLabel,
   signingStatusKey,
@@ -65,6 +66,10 @@ export function RentalPaymentPanel({
     deal.status === 'active' &&
     Boolean(onRetryPayment)
   const upcomingChargeDate = nextChargeDate(deal)
+  const isSbp = deal.paymentMethod === 'sbp'
+  const payButtonLabel = isSbp
+    ? 'Оплатить через СБП'
+    : 'Открыть ссылку на оплату'
 
   return (
     <div className="rental-payment">
@@ -103,6 +108,9 @@ export function RentalPaymentPanel({
           <span className={statusBadgeClass(deal.paymentStatus)}>
             {paymentStatusLabel(deal.paymentStatus)}
           </span>
+        </p>
+        <p className="muted">
+          Способ оплаты: {paymentMethodLabel(deal.paymentMethod)}
         </p>
         <p className="muted">{recurringStatusLabel(deal)}</p>
         {deal.nextPaymentDue && deal.status === 'active' && !isReturnActPending(deal) && (
@@ -160,11 +168,11 @@ export function RentalPaymentPanel({
                 target="_blank"
                 rel="noreferrer"
               >
-                Открыть ссылку на оплату
+                {payButtonLabel}
               </a>
             ) : (
               <button className="button button--ghost" type="button" disabled>
-                Открыть ссылку на оплату
+                {payButtonLabel}
               </button>
             )}
           </p>
@@ -195,7 +203,11 @@ export function RentalPaymentPanel({
       {showPaymentLink && paymentLinkAvailable && deal.qrCodeDataUrl && (
         <figure className="rental-payment__qr">
           <img src={deal.qrCodeDataUrl} alt="QR-код для оплаты" />
-          <figcaption className="muted">Отсканируйте в приложении банка</figcaption>
+          <figcaption className="muted">
+            {isSbp
+              ? 'Отсканируйте QR-код в приложении банка или откройте ссылку СБП'
+              : 'Отсканируйте в приложении банка'}
+          </figcaption>
         </figure>
       )}
     </div>

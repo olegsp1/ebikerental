@@ -193,6 +193,9 @@ public static class PaymentEndpoints
                     return Results.Unauthorized();
                 }
 
+                var dataAccountToken = ReadNestedString(root, "Data", "AccountToken");
+                var dataRequestKey = ReadNestedString(root, "Data", "RequestKey");
+
                 await rentalService.ProcessPaymentNotificationAsync(
                     new TBankPaymentNotification(
                         PaymentId: ReadString(parameters, "PaymentId"),
@@ -202,7 +205,11 @@ public static class PaymentEndpoints
                         RebillId: ReadString(parameters, "RebillId"),
                         Pan: ReadString(parameters, "Pan"),
                         CardId: ReadString(parameters, "CardId"),
-                        CardType: ReadString(parameters, "CardType")),
+                        CardType: ReadString(parameters, "CardType"),
+                        RequestKey: ReadString(parameters, "RequestKey") ?? dataRequestKey,
+                        AccountToken: ReadString(parameters, "AccountToken") ?? dataAccountToken,
+                        NotificationType: ReadString(parameters, "NotificationType"),
+                        BankMemberName: ReadString(parameters, "BankMemberName")),
                     cancellationToken);
 
                 return Results.Text("OK", "text/plain");
@@ -231,6 +238,40 @@ public static class PaymentEndpoints
             bool flag => flag ? "true" : "false",
             _ => Convert.ToString(value, CultureInfo.InvariantCulture)
         };
+    }
+
+    private static string? ReadNestedString(
+        JsonElement root,
+        string objectName,
+        string propertyName)
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (!string.Equals(property.Name, objectName, StringComparison.OrdinalIgnoreCase) ||
+                property.Value.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            foreach (var nested in property.Value.EnumerateObject())
+            {
+                if (!string.Equals(nested.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                return nested.Value.ValueKind switch
+                {
+                    JsonValueKind.String => nested.Value.GetString(),
+                    JsonValueKind.Number => nested.Value.GetRawText(),
+                    JsonValueKind.True => "true",
+                    JsonValueKind.False => "false",
+                    _ => null
+                };
+            }
+        }
+
+        return null;
     }
 
     private static bool ReadBool(

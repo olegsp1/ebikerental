@@ -19,6 +19,11 @@ public sealed class RentalConfiguration : IEntityTypeConfiguration<Rental>
         builder.Property(x => x.ContractDocumentId).HasColumnName("contract_document_id");
         builder.Property(x => x.DailyPriceKop).HasColumnName("daily_price_kop").IsRequired();
         builder.Property(x => x.DepositKop).HasColumnName("deposit_kop").IsRequired();
+        builder.Property(x => x.PaymentMethodType)
+            .HasColumnName("payment_method_type")
+            .HasMaxLength(20)
+            .HasConversion<SnakeCaseEnumConverter<PaymentMethodType>>()
+            .IsRequired();
         builder.Property(x => x.StartDate).HasColumnName("start_date").IsRequired();
         builder.Property(x => x.TermDays).HasColumnName("term_days").IsRequired();
         builder.Property(x => x.StartedAt).HasColumnName("started_at").IsRequired();

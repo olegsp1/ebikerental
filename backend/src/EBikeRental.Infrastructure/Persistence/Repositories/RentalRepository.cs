@@ -136,6 +136,15 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(payment => payment.Method)
             .FirstOrDefaultAsync(payment => payment.Id == paymentId, cancellationToken);
 
+    public Task<Payment?> GetPaymentBySbpRequestKeyAsync(
+        string requestKey,
+        CancellationToken cancellationToken = default)
+        => db.Payments
+            .Include(payment => payment.Method)
+            .FirstOrDefaultAsync(
+                payment => payment.SbpRequestKey == requestKey,
+                cancellationToken);
+
     public Task<Payment?> GetLatestPaymentAsync(
         Guid rentalId,
         CancellationToken cancellationToken = default)

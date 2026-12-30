@@ -55,6 +55,10 @@ public interface IRentalRepository
         Guid paymentId,
         CancellationToken cancellationToken = default);
 
+    Task<Payment?> GetPaymentBySbpRequestKeyAsync(
+        string requestKey,
+        CancellationToken cancellationToken = default);
+
     Task<Payment?> GetLatestPaymentAsync(
         Guid rentalId,
         CancellationToken cancellationToken = default);

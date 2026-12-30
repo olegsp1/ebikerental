@@ -1,3 +1,5 @@
+using EBikeRental.Domain.Enums;
+
 namespace EBikeRental.Application.Rentals;
 
 public sealed class RentalDealException(string code, string message, int statusCode = 400)
@@ -12,7 +14,8 @@ public sealed record CreateRentalDealCommand(
     Guid BikeId,
     DateOnly? StartDate,
     int Days,
-    IReadOnlyList<Guid>? BatteryIds = null);
+    IReadOnlyList<Guid>? BatteryIds = null,
+    PaymentMethodType PaymentMethodType = PaymentMethodType.Sbp);
 
 public sealed record FinishRentalDealCommand(
     Guid RentalId,
@@ -50,6 +53,7 @@ public sealed record RentalDealView(
     string Status,
     Guid PaymentId,
     string PaymentStatus,
+    string PaymentMethod,
     string? PaymentUrl,
     string? QrCodeDataUrl,
     string? CardMask,

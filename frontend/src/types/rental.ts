@@ -7,6 +7,8 @@ export type RentalPaymentStatus =
   | 'missing'
   | string
 
+export type RentalPaymentMethod = 'sbp' | 'card' | string
+
 export type RentalDocumentStatus =
   | 'draft'
   | 'pending'
@@ -46,6 +48,7 @@ export interface RentalDeal {
   status: RentalDealStatus
   paymentId: string
   paymentStatus: RentalPaymentStatus
+  paymentMethod: RentalPaymentMethod
   paymentUrl: string | null
   qrCodeDataUrl: string | null
   cardMask: string | null
@@ -74,6 +77,7 @@ export interface CreateRentalDealPayload {
   startDate: string | null
   days: number
   batteryIds: string[]
+  paymentMethod: 'sbp' | 'card'
 }
 
 export interface FinishRentalDealPayload {

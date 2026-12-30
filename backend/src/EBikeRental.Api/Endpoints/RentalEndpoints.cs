@@ -2,6 +2,7 @@ using System.Security.Claims;
 using EBikeRental.Api.Contracts;
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Rentals;
+using EBikeRental.Domain.Enums;
 
 namespace EBikeRental.Api.Endpoints;
 
@@ -33,6 +34,14 @@ public static class RentalEndpoints
             IRentalDealService service,
             CancellationToken cancellationToken) =>
         {
+            if (!TryParsePaymentMethod(request.PaymentMethod, out var paymentMethod))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["paymentMethod"] = ["Способ оплаты должен быть 'sbp' или 'card'."]
+                });
+            }
+
             try
             {
                 var deal = await service.CreateAsync(
@@ -41,7 +50,8 @@ public static class RentalEndpoints
                         request.BikeId,
                         request.StartDate,
                         request.Days ?? 1,
-                        request.BatteryIds),
+                        request.BatteryIds,
+                        paymentMethod),
                     http.HttpContext.Connection.RemoteIpAddress?.ToString(),
                     http.Headers.UserAgent.ToString(),
                     cancellationToken);
@@ -265,6 +275,31 @@ public static class RentalEndpoints
         .Produces(StatusCodes.Status404NotFound);
 
         return app;
+    }
+
+    private static bool TryParsePaymentMethod(
+        string? value,
+        out PaymentMethodType paymentMethod)
+    {
+        paymentMethod = PaymentMethodType.Sbp;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        if (string.Equals(value.Trim(), "sbp", StringComparison.OrdinalIgnoreCase))
+        {
+            paymentMethod = PaymentMethodType.Sbp;
+            return true;
+        }
+
+        if (string.Equals(value.Trim(), "card", StringComparison.OrdinalIgnoreCase))
+        {
+            paymentMethod = PaymentMethodType.Card;
+            return true;
+        }
+
+        return false;
     }
 
     private static IResult Error(RentalDealException exception)

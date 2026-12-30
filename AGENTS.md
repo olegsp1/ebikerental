@@ -67,6 +67,10 @@
 - Apply the active-payment-period migration (unique pending/succeeded payment per
   `(rental_id, period_start)`) to an existing DB:
   `Get-Content -Raw db/migrations/20261229_unique_active_payment_period.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the SBP payment-method migration (adds `rentals.payment_method_type`,
+  `payment_methods.method_type`, `payments.method_type`/`sbp_request_key` and makes SBP
+  the default for new rentals) to an existing DB:
+  `Get-Content -Raw db/migrations/20261230_add_sbp_payment_method.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -217,23 +221,42 @@
   `IDocumentSigningService.GetLatestSignedDocumentAsync` and `IDocumentRepository`),
   the new rental reuses that document (`rentals.contract_document_id`) and only a fresh
   handover act is created and sent for signing.
+  `POST /api/admin/rental-deals` accepts an optional `paymentMethod` (`sbp` default or
+  `card`), stored in `rentals.payment_method_type` and returned as `paymentMethod` in
+  `RentalDealView`.
   No payment exists yet (`paymentStatus=missing`). `refresh`/the background poller sync
   signing status; once both documents are signed (or the reused framework contract plus
   the new handover act), the service creates the first daily
-  payment for the initial period (`term_days` days) via T-Bank `Init` with
-  `Recurrent=Y` and `CustomerKey`, so the payment page also binds the card. After a
-  confirmed initial payment the `RebillId` is stored in `payment_methods.token`,
-  linked through `payments.method_id`, and `rentals.next_payment_due` is set to the day
-  after the paid period. When due, the poller charges the same period amount for the
-  next `term_days` via `Init` with `OperationInitiatorType=R` + T-Bank `Charge` and
-  advances `next_payment_due`; a failed renewal is recorded and does not extend the
-  rental. A failed payment no longer cancels the rental: it stays `active` and the bike
-  stays `rented` so the customer can retry. `POST /api/admin/rental-deals/{id}/retry-payment`
+  payment for the initial period (`term_days` days). With `paymentMethod=sbp` (default)
+  the service calls T-Bank `Init` with `Recurrent=Y`, `DATA.QR=true` and a description
+  of at most 140 characters (no card `OperationInitiatorType`), then `GetQr` with
+  `PaymentMethod=SBP` and `DataType=PAYLOAD`; the QR payload is stored in
+  `payments.payment_url` and the binding `RequestKey` in `payments.sbp_request_key`.
+  If the terminal rejects SBP account binding/autopayments (T-Bank `ErrorCode=5`), the
+  client retries `Init` without `Recurrent` and the rental still gets a regular SBP QR
+  payment. With `paymentMethod=card` it calls `Init` with `Recurrent=Y` and
+  `CustomerKey`, so the payment page also binds the card. After a confirmed initial
+  payment the saved method is stored in `payment_methods` (card: `RebillId`; SBP:
+  `AccountToken` from the payment notification's `Data.AccountToken`, a `LINKACCOUNT`
+  notification, or `GetAddAccountQrState` by `RequestKey`), linked through
+  `payments.method_id` with `method_type`, and `rentals.next_payment_due` is set to the
+  day after the paid period. When due, the poller charges the same period amount for the
+  next `term_days` using the saved method type and advances `next_payment_due`: card
+  methods call `Init` with `OperationInitiatorType=R` + T-Bank `Charge` with the
+  `RebillId`; SBP methods call SBP `Init` + `ChargeQr` with the `AccountToken`. If no
+  saved method token exists (for example an SBP terminal without autopayments), the due
+  renewal creates a fresh `pending` payment link/QR for that period so the customer can
+  pay it manually. A failed renewal is recorded and does not extend the rental. A
+  failed payment no longer cancels the rental: it stays `active` and the bike stays
+  `rented` so the customer can retry.
+  `POST /api/admin/rental-deals/{id}/retry-payment`
   and the customer-owned `POST /api/account/rental-deals/{id}/retry-payment` create a
-  fresh `pending` payment for the same unpaid period with a new T-Bank `Init` link/QR
-  (initial retries keep `Recurrent=Y` + `CustomerKey`; renewal retries use a regular
-  payment link) and leave the old failed attempt for history. `RETRY_PAYMENT` is
-  rejected with `409` unless the rental is `active` and its latest payment is `failed`.
+  fresh `pending` payment for the same unpaid period with a new T-Bank `Init` link
+  (or SBP QR) (initial card retries keep `Recurrent=Y` + `CustomerKey`, initial SBP
+  retries attempt account binding and fall back to a regular SBP QR; renewal retries
+  use a regular payment link or SBP QR) and leave the old failed attempt for history.
+  `RETRY_PAYMENT` is rejected with `409` unless the rental is `active` and its latest
+  payment is `failed`.
   `POST /api/admin/rental-deals/{id}/finish` accepts actual return date/time,
   return condition and damage description, creates/submits the return act (kind
   `return_act`) and pauses recurring payments while the rental stays `active` and the
@@ -251,17 +274,30 @@
   are not implemented).
 - T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
   Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
-  terminal password; nested objects/arrays (`DATA`, `Receipt`) are excluded. `Init`
-  always sends `DATA.OperationInitiatorType`: `1` for the parent card-capture payment
+  terminal password; nested objects/arrays (`DATA`, `Receipt`) are excluded. Card `Init`
+  sends `DATA.OperationInitiatorType`: `1` for the parent card-capture payment
   (`Recurrent=Y` + `CustomerKey`), `0` for regular payment links and `R` for
-  merchant-initiated renewals. T-Bank `GetState` may confirm a payment without returning
-  `RebillId`/`Pan`/`CardType`; the initial/retry-initial `Init` sends `Recurrent=Y` +
-  `CustomerKey` so the `RebillId` arrives in the `AUTHORIZED` notification. After a
-  confirmed payment without a saved token the service also falls back to
-  `GetCardList` by `CustomerKey` (active `A` cards only; poller retries on later
-  ticks). `POST /api/payments/tbank/notification` is the public notification endpoint:
-  it validates the notification token (excluding `Token`/`Data`/`Receipt`), applies
-  `AUTHORIZED`/`CONFIRMED`/failed statuses and answers `200 OK`. Configure
+  merchant-initiated renewals. SBP `Init` sends `DATA={"QR":true}` with no
+  `OperationInitiatorType` and includes `Recurrent=Y` only when account binding is
+  requested (initial/retry-initial payment); if T-Bank rejects SBP account binding with
+  `ErrorCode=5`/`9999`, the client retries the same `Init` without `Recurrent`. `GetQr`
+  returns the QR payload (`DataType=PAYLOAD`, `PaymentMethod=SBP`) and `RequestKey`,
+  `GetAddAccountQrState` resolves the `AccountToken` of an SBP autopayment binding, and
+  `ChargeQr` charges a saved SBP account with `AccountToken` + `PaymentMethod=SBP`. If
+  `GetState` reports that a pending transaction is not found (for example after the
+  terminal credentials changed), the payment is marked `failed` so the period can be
+  retried instead of returning a permanent 502. SBP supports only one-stage
+  payments and has a 10 RUB minimum; existing saved card methods keep renewing with
+  `Charge`/`RebillId` and SBP methods use `ChargeQr`/`AccountToken`. T-Bank `GetState`
+  may confirm a payment without returning `RebillId`/`Pan`/`CardType`; the
+  initial/retry-initial card `Init` sends `Recurrent=Y` + `CustomerKey` so the
+  `RebillId` arrives in the `AUTHORIZED` notification. After a confirmed card payment
+  without a saved token the service also falls back to `GetCardList` by `CustomerKey`
+  (active `A` cards only; poller retries on later ticks). `POST /api/payments/tbank/notification`
+  is the public notification endpoint: it validates the notification token (excluding
+  `Token`/`Data`/`Receipt`), parses `Data.AccountToken`/`Data.RequestKey` and
+  `NotificationType`, applies `AUTHORIZED`/`CONFIRMED`/failed statuses and
+  `LINKACCOUNT` account bindings, and answers `200 OK`. Configure
   `TBank:NotificationUrl` to the public HTTPS endpoint
   `https://<public-host>/api/payments/tbank/notification` (T-Bank calls port 443);
   recurring/autopayments must be enabled for the terminal by T-Bank. On the test
@@ -269,15 +305,18 @@
   terminal without the `DEMO` prefix, a whitelisted IP and the current test cards.
   `RentalDealView.CardLinked` is derived from the saved payment method token of the
   latest succeeded payment (not from `CardMask`); the UI must use `cardLinked` to
-  decide whether a card is linked and show «Карта привязана» without a mask.
+  decide whether a card or SBP account is linked and show the corresponding wording
+  without a mask.
   `TBank:SandboxEmulator=true` is Development-only: `Init` returns a link to the dev
   payment page `GET /api/dev/payments/{orderId}` (base URL from
   `TBank:EmulatorPaymentUrlBase`), which confirms via
-  `POST /api/dev/payments/{orderId}/pay`, and sandbox `Charge` confirms saved cards
-  automatically. The dev-only `POST .../{id}/confirm` emulates confirmation from the
-  admin UI. Signing statuses are polled; payment statuses are updated by notifications
-  and by the background/on-demand polling. The frontend rental lists poll every 5s
-  while a deal waits for documents, payment, or the saved card link.
+  `POST /api/dev/payments/{orderId}/pay`; sandbox `GetQr` returns that dev URL,
+  `GetAddAccountQrState` returns an active sandbox SBP account, and sandbox `Charge`/
+  `ChargeQr` confirm saved methods automatically. The dev-only `POST .../{id}/confirm`
+  emulates confirmation from the admin UI. Signing statuses are polled; payment statuses
+  are updated by notifications and by the background/on-demand polling. The frontend
+  rental lists poll every 5s while a deal waits for documents, payment, or the saved
+  payment method link.
 - Contract rendering: `ContractDocumentGenerator` renders the embedded
   `Documents/framework-contract-template.html`, `handover-act-template.html` and
   `return-act-template.html` with `ContractTokenValues` and converts each result to PDF
@@ -433,13 +472,18 @@
   `signable_documents` row is marked `expired` (documents with signing events are kept
   for audit) and a later finish creates a fresh return act/document.
 - `payments.rental_id` and `payments.user_id` are `NOT NULL`; create the rental before the
-  payment. `payments.payment_url` stores the acquiring link, `paid_at` the confirmation
-  time. `payments.kind` only allows `daily`, `deposit_hold`, `deposit_release`, `refund`,
-  `penalty`; each deal/renewal period payment is `daily` for
+  payment. `payments.payment_url` stores the acquiring link (for SBP — the QR payload),
+  `payments.sbp_request_key` the SBP account-binding `RequestKey`, `paid_at` the
+  confirmation time. `payments.kind` only allows `daily`, `deposit_hold`,
+  `deposit_release`, `refund`, `penalty`; each deal/renewal period payment is `daily` for
   `(daily_price_kop + Σ battery daily_price_kop) × term_days`.
   Rental duration is specified in days (1..365) and the contract rate token uses the
-  full daily price. `payment_methods.token` stores the T-Bank `RebillId` (never a card
-  number); `payments.method_id` links a payment to that saved method.
+  full daily price. `payment_methods.token` stores the T-Bank `RebillId` (card) or
+  `AccountToken` (SBP) — never a card number; `payments.method_id` links a payment to
+  that saved method. `rentals.payment_method_type` defaults to `sbp` for new rentals
+  (the migration keeps existing rows as `card`); `payment_methods.method_type` and
+  `payments.method_type` default to `card` for existing data and record `sbp` for new
+  SBP methods/payments so renewals route to `ChargeQr` instead of `Charge`.
 - Bikes are reserved by setting `bikes.status='rented'`; cancel or a signed return act
   finishes the rental, returns the bike to `available` and sets `ended_at`. An initial
   payment failure keeps the rental `active` and bike `rented` so the payment can be

@@ -120,12 +120,22 @@ export function isReturnActPending(deal: RentalDeal): boolean {
   return deal.status === 'active' && deal.returnDocumentStatus === 'pending'
 }
 
+export function paymentMethodLabel(method: string | null | undefined): string {
+  return method === 'sbp' ? 'СБП' : 'Банковская карта'
+}
+
 export function recurringStatusLabel(deal: RentalDeal): string {
+  const isSbp = deal.paymentMethod === 'sbp'
+
   if (isReturnActPending(deal)) {
     return 'Автопродление приостановлено до подписания акта возврата'
   }
 
   if (deal.cardLinked) {
+    if (isSbp) {
+      return 'Счёт СБП привязан · автопродление включено'
+    }
+
     return deal.cardMask
       ? `Карта ${deal.cardMask} · автопродление включено`
       : 'Карта привязана · автопродление включено'
@@ -136,10 +146,14 @@ export function recurringStatusLabel(deal: RentalDeal): string {
   }
 
   if (deal.paymentStatus === 'pending') {
-    return 'Ожидает оплаты и привязки карты'
+    return isSbp
+      ? 'Ожидает оплаты и привязки счёта для автопродления'
+      : 'Ожидает оплаты и привязки карты'
   }
 
-  return 'Карта для автопродления не привязана'
+  return isSbp
+    ? 'Счёт СБП для автопродления не привязан'
+    : 'Карта для автопродления не привязана'
 }
 
 export function statusBadgeClass(status: string): string {

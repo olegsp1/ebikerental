@@ -15,6 +15,7 @@ import {
   formatDateOnly,
   formatTimeOnly,
   isReturnActPending,
+  paymentMethodLabel,
   paymentStatusLabel,
   returnStatusLabel,
   signingStatusKey,
@@ -61,6 +62,7 @@ export function AdminRentalDealsSection() {
   const [bikeId, setBikeId] = useState(prefillBikeId)
   const [startDate, setStartDate] = useState(todayIsoDate)
   const [days, setDays] = useState(() => parsePrefillDays(searchParams.get('days')))
+  const [paymentMethod, setPaymentMethod] = useState<'sbp' | 'card'>('sbp')
   const [batteryIds, setBatteryIds] = useState<string[]>([])
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
@@ -230,7 +232,7 @@ export function AdminRentalDealsSection() {
       }
       setNotice({
         tone: 'success',
-        text: 'Платёж подтверждён. Карта сохранена для автоматического продления аренды.',
+        text: 'Платёж подтверждён. Способ оплаты сохранён для автоматического продления аренды.',
       })
       invalidateDeals()
     },
@@ -311,6 +313,7 @@ export function AdminRentalDealsSection() {
       startDate: startDate || null,
       days: Number.isFinite(createDays) ? createDays : 1,
       batteryIds,
+      paymentMethod,
     })
   }
 
@@ -349,11 +352,12 @@ export function AdminRentalDealsSection() {
         <p className="muted">
           Выберите клиента и свободный велосипед. Система сформирует и отправит на
           подписание рамочный договор и акт приёма-передачи. После подписания обоих
-          документов клиент получит ссылку на первую оплату и привязку карты для
-          автоматического продления. Если клиент уже подписывал рамочный договор, при
-          повторной аренде он не отправляется повторно — подписывается только новый акт
-          приёма-передачи. По окончании аренды заполните данные возврата и отправьте акт
-          возврата на подписание.
+          документов клиент получит ссылку и QR-код для первой оплаты через СБП (по
+          умолчанию) или банковской картой и привязку способа оплаты для автоматического
+          продления. Если клиент уже подписывал рамочный договор, при повторной аренде он
+          не отправляется повторно — подписывается только новый акт приёма-передачи. По
+          окончании аренды заполните данные возврата и отправьте акт возврата на
+          подписание.
         </p>
       </div>
 
@@ -425,6 +429,19 @@ export function AdminRentalDealsSection() {
               required
               onChange={(event) => setDays(event.target.value)}
             />
+          </label>
+
+          <label>
+            Способ оплаты
+            <select
+              value={paymentMethod}
+              onChange={(event) =>
+                setPaymentMethod(event.target.value === 'card' ? 'card' : 'sbp')
+              }
+            >
+              <option value="sbp">СБП (по умолчанию)</option>
+              <option value="card">Банковская карта</option>
+            </select>
           </label>
 
           <fieldset className="battery-picker field-wide">
@@ -647,16 +664,24 @@ export function AdminRentalDealsSection() {
                   </span>
                 </div>
                 <div className="rental-deal-field">
+                  <span className="rental-deal-field__label">Способ оплаты</span>
+                  <span>{paymentMethodLabel(deal.paymentMethod)}</span>
+                </div>
+                <div className="rental-deal-field">
                   <span className="rental-deal-field__label">Автопродление</span>
                   <span>
                     {isReturnActPending(deal)
                       ? 'Приостановлено до подписания акта возврата'
                       : deal.cardLinked
-                        ? deal.cardMask
-                          ? `Карта ${deal.cardMask}`
-                          : 'Карта привязана'
+                        ? deal.paymentMethod === 'sbp'
+                          ? 'Счёт СБП привязан'
+                          : deal.cardMask
+                            ? `Карта ${deal.cardMask}`
+                            : 'Карта привязана'
                         : deal.status === 'active'
-                          ? 'Карта не привязана'
+                          ? deal.paymentMethod === 'sbp'
+                            ? 'Счёт СБП не привязан'
+                            : 'Карта не привязана'
                           : 'Остановлено'}
                     {deal.nextPaymentDue &&
                       deal.status === 'active' &&

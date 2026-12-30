@@ -17,6 +17,11 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(x => x.UserId).HasColumnName("user_id");
         builder.Property(x => x.RentalId).HasColumnName("rental_id");
         builder.Property(x => x.MethodId).HasColumnName("method_id");
+        builder.Property(x => x.MethodType)
+            .HasColumnName("method_type")
+            .HasMaxLength(20)
+            .HasConversion<SnakeCaseEnumConverter<PaymentMethodType>>()
+            .IsRequired();
         builder.Property(x => x.Kind)
             .HasColumnName("kind")
             .HasMaxLength(20)
@@ -31,6 +36,7 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasConversion<SnakeCaseEnumConverter<PaymentStatus>>()
             .IsRequired();
         builder.Property(x => x.ProviderTxId).HasColumnName("provider_tx_id").HasMaxLength(100);
+        builder.Property(x => x.SbpRequestKey).HasColumnName("sbp_request_key").HasMaxLength(255);
         builder.Property(x => x.PaymentUrl).HasColumnName("payment_url");
         builder.Property(x => x.PaidAt).HasColumnName("paid_at");
         builder.Property(x => x.ReceiptUrl).HasColumnName("receipt_url");
@@ -48,6 +54,9 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.HasIndex(x => x.CreatedAt)
             .HasDatabaseName("idx_payments_pending")
             .HasFilter("status = 'pending'");
+        builder.HasIndex(x => x.SbpRequestKey)
+            .HasDatabaseName("idx_payments_sbp_request_key")
+            .HasFilter("sbp_request_key IS NOT NULL");
 
         builder.HasOne(x => x.User)
             .WithMany()
