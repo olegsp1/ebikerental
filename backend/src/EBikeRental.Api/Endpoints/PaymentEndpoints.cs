@@ -4,6 +4,8 @@ using EBikeRental.Api.Contracts;
 using EBikeRental.Application.Abstractions;
 using EBikeRental.Application.Payments;
 using EBikeRental.Application.Rentals;
+using EBikeRental.Infrastructure.Payments;
+using Microsoft.Extensions.Logging;
 
 namespace EBikeRental.Api.Endpoints;
 
@@ -140,17 +142,35 @@ public static class PaymentEndpoints
             HttpRequest request,
             ITBankClient tbankClient,
             IRentalDealService rentalService,
+            ILoggerFactory loggerFactory,
             CancellationToken cancellationToken) =>
         {
+            var logger = loggerFactory.CreateLogger("EBikeRental.Api.Payments.TBankNotification");
+
+            string rawBody;
+            try
+            {
+                using var reader = new StreamReader(request.Body);
+                rawBody = await reader.ReadToEndAsync(cancellationToken);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(exception, "T-Bank incoming notification body could not be read.");
+                return Results.BadRequest();
+            }
+
+            logger.LogInformation(
+                "T-Bank incoming notification: {Payload}",
+                TBankLogSanitizer.SanitizeJson(rawBody));
+
             JsonDocument document;
             try
             {
-                document = await JsonDocument.ParseAsync(
-                    request.Body,
-                    cancellationToken: cancellationToken);
+                document = JsonDocument.Parse(rawBody);
             }
             catch (JsonException)
             {
+                logger.LogWarning("T-Bank incoming notification rejected: invalid JSON.");
                 return Results.BadRequest();
             }
 
@@ -159,6 +179,7 @@ public static class PaymentEndpoints
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object)
                 {
+                    logger.LogWarning("T-Bank incoming notification rejected: body is not a JSON object.");
                     return Results.BadRequest();
                 }
 
@@ -190,27 +211,39 @@ public static class PaymentEndpoints
 
                 if (!tbankClient.VerifyNotificationToken(parameters))
                 {
+                    logger.LogWarning("T-Bank incoming notification rejected: invalid token.");
                     return Results.Unauthorized();
                 }
 
+                logger.LogInformation("T-Bank incoming notification token verified.");
+
                 var dataAccountToken = ReadNestedString(root, "Data", "AccountToken");
                 var dataRequestKey = ReadNestedString(root, "Data", "RequestKey");
+                var notification = new TBankPaymentNotification(
+                    PaymentId: ReadString(parameters, "PaymentId"),
+                    OrderId: ReadString(parameters, "OrderId"),
+                    Status: ReadString(parameters, "Status"),
+                    Success: ReadBool(parameters, "Success"),
+                    RebillId: ReadString(parameters, "RebillId"),
+                    Pan: ReadString(parameters, "Pan"),
+                    CardId: ReadString(parameters, "CardId"),
+                    CardType: ReadString(parameters, "CardType"),
+                    RequestKey: ReadString(parameters, "RequestKey") ?? dataRequestKey,
+                    AccountToken: ReadString(parameters, "AccountToken") ?? dataAccountToken,
+                    NotificationType: ReadString(parameters, "NotificationType"),
+                    BankMemberName: ReadString(parameters, "BankMemberName"));
 
-                await rentalService.ProcessPaymentNotificationAsync(
-                    new TBankPaymentNotification(
-                        PaymentId: ReadString(parameters, "PaymentId"),
-                        OrderId: ReadString(parameters, "OrderId"),
-                        Status: ReadString(parameters, "Status"),
-                        Success: ReadBool(parameters, "Success"),
-                        RebillId: ReadString(parameters, "RebillId"),
-                        Pan: ReadString(parameters, "Pan"),
-                        CardId: ReadString(parameters, "CardId"),
-                        CardType: ReadString(parameters, "CardType"),
-                        RequestKey: ReadString(parameters, "RequestKey") ?? dataRequestKey,
-                        AccountToken: ReadString(parameters, "AccountToken") ?? dataAccountToken,
-                        NotificationType: ReadString(parameters, "NotificationType"),
-                        BankMemberName: ReadString(parameters, "BankMemberName")),
+                var processed = await rentalService.ProcessPaymentNotificationAsync(
+                    notification,
                     cancellationToken);
+
+                logger.LogInformation(
+                    "T-Bank incoming notification processed: {Processed}, type={NotificationType}, status={Status}, paymentId={PaymentId}, orderId={OrderId}.",
+                    processed,
+                    notification.NotificationType,
+                    notification.Status,
+                    notification.PaymentId,
+                    notification.OrderId);
 
                 return Results.Text("OK", "text/plain");
             }

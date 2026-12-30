@@ -3,6 +3,8 @@ using EBikeRental.Application.Documents;
 using EBikeRental.Application.Passports;
 using EBikeRental.Domain.Entities;
 using EBikeRental.Domain.Enums;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EBikeRental.Application.Rentals;
 
@@ -87,8 +89,12 @@ public sealed class RentalDealService(
     IQrCodeGenerator qrCodes,
     ITBankClient tbank,
     RentalsOptions options,
-    TimeProvider clock) : IRentalDealService
+    TimeProvider clock,
+    ILogger<RentalDealService>? logger = null) : IRentalDealService
 {
+    private readonly ILogger<RentalDealService> _logger =
+        logger ?? NullLogger<RentalDealService>.Instance;
+
     private const int MaxDays = 365;
     private const int PendingBatchSize = 50;
     private const string PaymentProvider = "tbank";
@@ -390,6 +396,10 @@ public sealed class RentalDealService(
             {
                 // Older successful payments (or a notification race) may have no
                 // payment method linked yet. Try to recover the saved card/SBP account.
+                _logger.LogInformation(
+                    "Retrying payment method linking for succeeded payment {PaymentId} (providerPaymentId={ProviderPaymentId}).",
+                    succeededPayment.Id,
+                    succeededPayment.ProviderTxId);
                 await AttachPaymentMethodAsync(
                     succeededPayment,
                     new TBankPaymentState(
@@ -620,6 +630,18 @@ public sealed class RentalDealService(
         CancellationToken cancellationToken = default)
     {
         var notificationType = notification.NotificationType?.Trim().ToUpperInvariant();
+        _logger.LogInformation(
+            "Processing T-Bank notification: type={NotificationType}, status={Status}, orderId={OrderId}, paymentId={PaymentId}, hasRebillId={HasRebillId}, hasCardId={HasCardId}, hasPan={HasPan}, hasAccountToken={HasAccountToken}, hasRequestKey={HasRequestKey}.",
+            notificationType,
+            notification.Status,
+            notification.OrderId,
+            notification.PaymentId,
+            !string.IsNullOrWhiteSpace(notification.RebillId),
+            !string.IsNullOrWhiteSpace(notification.CardId),
+            !string.IsNullOrWhiteSpace(notification.Pan),
+            !string.IsNullOrWhiteSpace(notification.AccountToken),
+            !string.IsNullOrWhiteSpace(notification.RequestKey));
+
         if (notificationType == "LINKACCOUNT")
         {
             return await ProcessSbpAccountLinkNotificationAsync(
@@ -636,12 +658,19 @@ public sealed class RentalDealService(
                     cancellationToken);
             }
 
+            _logger.LogWarning(
+                "T-Bank notification ignored: invalid OrderId {OrderId}.",
+                notification.OrderId);
             return false;
         }
 
         var payment = await rentals.GetPaymentAsync(paymentId, cancellationToken);
         if (payment is null)
         {
+            _logger.LogWarning(
+                "T-Bank notification ignored: payment {PaymentId} not found (providerPaymentId={ProviderPaymentId}).",
+                paymentId,
+                notification.PaymentId);
             return false;
         }
 
@@ -652,12 +681,21 @@ public sealed class RentalDealService(
                 notification.PaymentId,
                 StringComparison.Ordinal))
         {
+            _logger.LogWarning(
+                "T-Bank notification ignored: provider payment id mismatch for payment {PaymentId} (stored={StoredProviderPaymentId}, incoming={IncomingProviderPaymentId}).",
+                paymentId,
+                payment.ProviderTxId,
+                notification.PaymentId);
             return false;
         }
 
         var rental = await rentals.GetRentalAsync(payment.RentalId, cancellationToken);
         if (rental is null)
         {
+            _logger.LogWarning(
+                "T-Bank notification ignored: rental {RentalId} not found for payment {PaymentId}.",
+                payment.RentalId,
+                paymentId);
             return false;
         }
 
@@ -682,6 +720,14 @@ public sealed class RentalDealService(
             {
                 await AttachPaymentMethodAsync(payment, state, cancellationToken);
                 await rentals.SaveChangesAsync(cancellationToken);
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "T-Bank notification AUTHORIZED skipped for payment {PaymentId}: paymentStatus={PaymentStatus}, methodLinked={MethodLinked}.",
+                    payment.Id,
+                    payment.Status,
+                    HasLinkedMethod(payment));
             }
 
             return true;
@@ -721,6 +767,10 @@ public sealed class RentalDealService(
 
         if (payment is null)
         {
+            _logger.LogWarning(
+                "T-Bank SBP account-link notification ignored: payment not found (requestKey={HasRequestKey}, orderId={OrderId}).",
+                !string.IsNullOrWhiteSpace(notification.RequestKey),
+                notification.OrderId);
             return false;
         }
 
@@ -733,6 +783,17 @@ public sealed class RentalDealService(
                 notification.AccountToken,
                 cancellationToken);
             await rentals.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation(
+                "T-Bank SBP account-link notification linked method for payment {PaymentId}.",
+                payment.Id);
+        }
+        else
+        {
+            _logger.LogWarning(
+                "T-Bank SBP account-link notification did not link a method for payment {PaymentId}: status={Status}, hasAccountToken={HasAccountToken}.",
+                payment.Id,
+                status,
+                !string.IsNullOrWhiteSpace(notification.AccountToken));
         }
 
         return true;
@@ -1275,6 +1336,15 @@ public sealed class RentalDealService(
         }
 
         await rentals.SaveChangesAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Payment {PaymentId} marked succeeded (providerPaymentId={ProviderPaymentId}, methodType={MethodType}, methodLinked={MethodLinked}, hasRebillId={HasRebillId}, hasAccountToken={HasAccountToken}).",
+            payment.Id,
+            payment.ProviderTxId,
+            payment.MethodType,
+            HasLinkedMethod(payment),
+            !string.IsNullOrWhiteSpace(state.RebillId),
+            !string.IsNullOrWhiteSpace(state.AccountToken));
     }
 
     private static bool HasLinkedMethod(Payment payment)
@@ -1372,6 +1442,16 @@ public sealed class RentalDealService(
         TBankPaymentState state,
         CancellationToken cancellationToken)
     {
+        _logger.LogInformation(
+            "Linking payment method for payment {PaymentId}: methodType={MethodType}, hasRebillId={HasRebillId}, hasCardId={HasCardId}, hasPan={HasPan}, hasAccountToken={HasAccountToken}, hasRequestKey={HasRequestKey}.",
+            payment.Id,
+            payment.MethodType,
+            !string.IsNullOrWhiteSpace(state.RebillId),
+            !string.IsNullOrWhiteSpace(state.CardId),
+            !string.IsNullOrWhiteSpace(state.CardMask),
+            !string.IsNullOrWhiteSpace(state.AccountToken),
+            !string.IsNullOrWhiteSpace(state.RequestKey));
+
         if (payment.MethodType == PaymentMethodType.Sbp)
         {
             await AttachSbpMethodFromStateAsync(payment, state, cancellationToken);
@@ -1385,6 +1465,10 @@ public sealed class RentalDealService(
         {
             UpdateMethodDetails(current, state);
             payment.MethodId = current.Id;
+            _logger.LogInformation(
+                "Payment {PaymentId} already has card method {MethodId} linked.",
+                payment.Id,
+                current.Id);
             return;
         }
 
@@ -1394,9 +1478,16 @@ public sealed class RentalDealService(
 
         if (string.IsNullOrWhiteSpace(rebillId))
         {
+            _logger.LogInformation(
+                "No RebillId in provider state for payment {PaymentId}; querying saved cards for customer {CustomerKey}.",
+                payment.Id,
+                payment.UserId.ToString("N"));
             var card = await FindSavedCardAsync(payment, state, cancellationToken);
             if (card is null)
             {
+                _logger.LogWarning(
+                    "Payment {PaymentId} succeeded but no saved card could be matched; method is not linked yet.",
+                    payment.Id);
                 return;
             }
 
@@ -1407,6 +1498,9 @@ public sealed class RentalDealService(
 
         if (string.IsNullOrWhiteSpace(rebillId))
         {
+            _logger.LogWarning(
+                "Payment {PaymentId} succeeded but RebillId is empty; method is not linked yet.",
+                payment.Id);
             return;
         }
 
@@ -1447,6 +1541,12 @@ public sealed class RentalDealService(
 
         payment.MethodId = method.Id;
         payment.Method = method;
+        _logger.LogInformation(
+            "Linked card method {MethodId} to payment {PaymentId} (cardBrand={CardBrand}, hasCardMask={HasCardMask}).",
+            method.Id,
+            payment.Id,
+            cardBrand,
+            !string.IsNullOrWhiteSpace(cardMask));
     }
 
     private async Task AttachSbpMethodFromStateAsync(
@@ -1472,21 +1572,40 @@ public sealed class RentalDealService(
                     {
                         token = link.AccountToken;
                     }
+                    else
+                    {
+                        _logger.LogWarning(
+                            "T-Bank SBP account link is not active for payment {PaymentId}: status={Status}, hasAccountToken={HasAccountToken}.",
+                            payment.Id,
+                            link?.Status,
+                            !string.IsNullOrWhiteSpace(link?.AccountToken));
+                    }
                 }
-                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
                 {
                     // A temporary provider failure must not prevent recording the
                     // confirmed payment; the poller retries linking on later ticks.
+                    _logger.LogWarning(
+                        exception,
+                        "T-Bank GetAddAccountQrState failed while linking payment {PaymentId}; will retry.",
+                        payment.Id);
                 }
             }
         }
 
         if (string.IsNullOrWhiteSpace(token))
         {
+            _logger.LogWarning(
+                "Payment {PaymentId} has no SBP AccountToken; method is not linked yet.",
+                payment.Id);
             return;
         }
 
         await AttachSbpPaymentMethodAsync(payment, token, cancellationToken);
+        _logger.LogInformation(
+            "Linked SBP method {MethodId} to payment {PaymentId}.",
+            payment.MethodId,
+            payment.Id);
     }
 
     private async Task AttachSbpPaymentMethodAsync(
@@ -1562,10 +1681,14 @@ public sealed class RentalDealService(
                 payment.UserId.ToString("N"),
                 cancellationToken);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             // A temporary provider failure must not prevent recording the
             // confirmed payment; the poller retries linking on later ticks.
+            _logger.LogWarning(
+                exception,
+                "T-Bank GetCardList failed while linking payment {PaymentId}; will retry.",
+                payment.Id);
             return null;
         }
 
@@ -1576,8 +1699,18 @@ public sealed class RentalDealService(
                  string.Equals(card.Status.Trim(), "A", StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
+        _logger.LogInformation(
+            "T-Bank GetCardList for payment {PaymentId}: totalCards={TotalCards}, activeCards={ActiveCards}, statuses={Statuses}.",
+            payment.Id,
+            cards.Count,
+            active.Count,
+            string.Join(",", cards.Select(card => card.Status ?? "<null>")));
+
         if (active.Count == 0)
         {
+            _logger.LogWarning(
+                "No active saved cards with RebillId found for payment {PaymentId}.",
+                payment.Id);
             return null;
         }
 
@@ -1587,6 +1720,10 @@ public sealed class RentalDealService(
                 string.Equals(card.CardId, state.CardId, StringComparison.Ordinal));
             if (byId is not null)
             {
+                _logger.LogInformation(
+                    "Matched saved card {CardId} for payment {PaymentId} by CardId.",
+                    byId.CardId,
+                    payment.Id);
                 return byId;
             }
         }
@@ -1602,12 +1739,20 @@ public sealed class RentalDealService(
                     StringComparison.OrdinalIgnoreCase));
             if (byMask is not null)
             {
+                _logger.LogInformation(
+                    "Matched saved card {CardId} for payment {PaymentId} by card mask.",
+                    byMask.CardId,
+                    payment.Id);
                 return byMask;
             }
         }
 
         if (active.Count == 1)
         {
+            _logger.LogInformation(
+                "Matched the only active saved card {CardId} for payment {PaymentId}.",
+                active[0].CardId,
+                payment.Id);
             return active[0];
         }
 
@@ -1618,7 +1763,21 @@ public sealed class RentalDealService(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return distinctPans.Count == 1 ? active[0] : null;
+        if (distinctPans.Count == 1)
+        {
+            _logger.LogInformation(
+                "Matched saved card {CardId} for payment {PaymentId}: all active cards share one card mask.",
+                active[0].CardId,
+                payment.Id);
+            return active[0];
+        }
+
+        _logger.LogWarning(
+            "Could not choose a saved card for payment {PaymentId}: activeCards={ActiveCards}, distinctCardMasks={DistinctCardMasks}.",
+            payment.Id,
+            active.Count,
+            distinctPans.Count);
+        return null;
     }
 
     private static string NormalizeCardMask(string? value)

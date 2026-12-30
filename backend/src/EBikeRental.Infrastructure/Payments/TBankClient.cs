@@ -1,11 +1,18 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using EBikeRental.Application.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EBikeRental.Infrastructure.Payments;
 
-public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankClient
+public sealed class TBankClient(
+    HttpClient http,
+    TBankOptions options,
+    ILogger<TBankClient>? logger = null) : ITBankClient
 {
+    private readonly ILogger<TBankClient> _logger = logger ?? NullLogger<TBankClient>.Instance;
+
     private static readonly HashSet<string> FailedStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
         "REJECTED",
@@ -95,6 +102,10 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             // T-Bank returns ErrorCode 5 when SBP autopayments/account binding
             // are not enabled on the terminal. Fall back to a regular SBP QR
             // payment so the rental can still be paid manually.
+            _logger.LogWarning(
+                "T-Bank SBP account binding rejected ({ErrorCode}: {Error}); retrying Init without Recurrent.",
+                exception.ProviderErrorCode,
+                exception.Message);
             payload.Remove("Recurrent");
             return await SendInitAsync(payload, request, cancellationToken);
         }
@@ -105,15 +116,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
         TBankInitRequest request,
         CancellationToken cancellationToken)
     {
-        payload["Token"] = TBankToken.Compute(payload, options.Password);
-
-        using var response = await http.PostAsync(
-            Url("Init"),
-            JsonContent.Create(payload),
-            cancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureHttpSuccess(response, "Init", body);
+        using var exchange = await PostAsync("Init", payload, cancellationToken);
+        var body = exchange.Body;
+        EnsureHttpSuccess(exchange.Response, "Init", body);
 
         using var json = ParseJson(body);
         var root = json.RootElement;
@@ -176,15 +181,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["PaymentId"] = paymentId
         };
 
-        payload["Token"] = TBankToken.Compute(payload, options.Password);
-
-        using var response = await http.PostAsync(
-            Url("GetState"),
-            JsonContent.Create(payload),
-            cancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureHttpSuccess(response, "GetState", body);
+        using var exchange = await PostAsync("GetState", payload, cancellationToken);
+        var body = exchange.Body;
+        EnsureHttpSuccess(exchange.Response, "GetState", body);
 
         using var json = ParseJson(body);
         var root = json.RootElement;
@@ -234,15 +233,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["RebillId"] = request.RebillId
         };
 
-        payload["Token"] = TBankToken.Compute(payload, options.Password);
-
-        using var response = await http.PostAsync(
-            Url("Charge"),
-            JsonContent.Create(payload),
-            cancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureHttpSuccess(response, "Charge", body);
+        using var exchange = await PostAsync("Charge", payload, cancellationToken);
+        var body = exchange.Body;
+        EnsureHttpSuccess(exchange.Response, "Charge", body);
 
         using var json = ParseJson(body);
         var root = json.RootElement;
@@ -285,15 +278,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["PaymentMethod"] = "SBP"
         };
 
-        payload["Token"] = TBankToken.Compute(payload, options.Password);
-
-        using var response = await http.PostAsync(
-            Url("GetQr"),
-            JsonContent.Create(payload),
-            cancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureHttpSuccess(response, "GetQr", body);
+        using var exchange = await PostAsync("GetQr", payload, cancellationToken);
+        var body = exchange.Body;
+        EnsureHttpSuccess(exchange.Response, "GetQr", body);
 
         using var json = ParseJson(body);
         var root = json.RootElement;
@@ -341,15 +328,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["PaymentMethod"] = "SBP"
         };
 
-        payload["Token"] = TBankToken.Compute(payload, options.Password);
-
-        using var response = await http.PostAsync(
-            Url("GetAddAccountQrState"),
-            JsonContent.Create(payload),
-            cancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureHttpSuccess(response, "GetAddAccountQrState", body);
+        using var exchange = await PostAsync("GetAddAccountQrState", payload, cancellationToken);
+        var body = exchange.Body;
+        EnsureHttpSuccess(exchange.Response, "GetAddAccountQrState", body);
 
         using var json = ParseJson(body);
         var root = json.RootElement;
@@ -399,15 +380,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["PaymentMethod"] = "SBP"
         };
 
-        payload["Token"] = TBankToken.Compute(payload, options.Password);
-
-        using var response = await http.PostAsync(
-            Url("ChargeQr"),
-            JsonContent.Create(payload),
-            cancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureHttpSuccess(response, "ChargeQr", body);
+        using var exchange = await PostAsync("ChargeQr", payload, cancellationToken);
+        var body = exchange.Body;
+        EnsureHttpSuccess(exchange.Response, "ChargeQr", body);
 
         using var json = ParseJson(body);
         var root = json.RootElement;
@@ -438,15 +413,9 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
             ["CustomerKey"] = customerKey
         };
 
-        payload["Token"] = TBankToken.Compute(payload, options.Password);
-
-        using var response = await http.PostAsync(
-            Url("GetCardList"),
-            JsonContent.Create(payload),
-            cancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureHttpSuccess(response, "GetCardList", body);
+        using var exchange = await PostAsync("GetCardList", payload, cancellationToken);
+        var body = exchange.Body;
+        EnsureHttpSuccess(exchange.Response, "GetCardList", body);
 
         using var json = ParseJson(body);
         var root = json.RootElement;
@@ -575,6 +544,48 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
         }
     }
 
+    private async Task<TBankExchange> PostAsync(
+        string operation,
+        Dictionary<string, object?> payload,
+        CancellationToken cancellationToken)
+    {
+        payload["Token"] = TBankToken.Compute(payload, options.Password);
+        _logger.LogInformation(
+            "T-Bank outgoing request {Operation}: {RequestPayload}",
+            operation,
+            TBankLogSanitizer.Serialize(payload));
+
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await http.PostAsync(
+                Url(operation),
+                JsonContent.Create(payload),
+                cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            _logger.LogInformation(
+                "T-Bank incoming response {Operation}: HTTP {StatusCode} {ResponsePayload}",
+                operation,
+                (int)response.StatusCode,
+                TBankLogSanitizer.SanitizeJson(body));
+
+            return new TBankExchange(response, body);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            response?.Dispose();
+            _logger.LogWarning("T-Bank request {Operation} was cancelled.", operation);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            response?.Dispose();
+            _logger.LogError(exception, "T-Bank request {Operation} failed.", operation);
+            throw;
+        }
+    }
+
     private void EnsureConfigured()
     {
         if (string.IsNullOrWhiteSpace(options.TerminalKey) ||
@@ -695,5 +706,14 @@ public sealed class TBankClient(HttpClient http, TBankOptions options) : ITBankC
 
         value = default;
         return false;
+    }
+
+    private sealed class TBankExchange(HttpResponseMessage response, string body) : IDisposable
+    {
+        public HttpResponseMessage Response { get; } = response;
+
+        public string Body { get; } = body;
+
+        public void Dispose() => Response.Dispose();
     }
 }
