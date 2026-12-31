@@ -17,6 +17,7 @@ import {
   isReturnActPending,
   paymentMethodLabel,
   paymentStatusLabel,
+  penaltyStatusLabel,
   returnStatusLabel,
   signingStatusKey,
   signingStatusLabel,
@@ -115,13 +116,14 @@ export function AdminRentalDealsSection() {
     refetchInterval: (query) =>
       query.state.data?.some(
         (deal) =>
-          deal.status === 'active' &&
-          (deal.paymentStatus === 'pending' ||
-            deal.paymentStatus === 'missing' ||
-            deal.documentStatus === 'pending' ||
-            deal.handoverDocumentStatus === 'pending' ||
-            deal.returnDocumentStatus === 'pending' ||
-            (deal.paymentStatus === 'succeeded' && !deal.cardLinked)),
+          deal.penalty?.paymentStatus === 'pending' ||
+          (deal.status === 'active' &&
+            (deal.paymentStatus === 'pending' ||
+              deal.paymentStatus === 'missing' ||
+              deal.documentStatus === 'pending' ||
+              deal.handoverDocumentStatus === 'pending' ||
+              deal.returnDocumentStatus === 'pending' ||
+              (deal.paymentStatus === 'succeeded' && !deal.cardLinked))),
       )
         ? 5000
         : false,
@@ -251,6 +253,20 @@ export function AdminRentalDealsSection() {
     },
   })
 
+  const penaltyPaymentMutation = useMutation({
+    mutationFn: rentalsApi.createPenaltyPayment,
+    onSuccess: (deal) => {
+      if (lastDeal?.id === deal.id) {
+        setLastDeal(deal)
+      }
+      setNotice({
+        tone: 'success',
+        text: 'Создана отдельная ссылка на оплату неустойки. Откройте её или отправьте клиенту.',
+      })
+      invalidateDeals()
+    },
+  })
+
   const updateNextPaymentMutation = useMutation({
     mutationFn: ({
       dealId,
@@ -361,6 +377,7 @@ export function AdminRentalDealsSection() {
     cancelMutation.error ??
     confirmMutation.error ??
     retryPaymentMutation.error ??
+    penaltyPaymentMutation.error ??
     updateNextPaymentMutation.error ??
     finishMutation.error ??
     openDocumentMutation.error
@@ -595,6 +612,11 @@ export function AdminRentalDealsSection() {
             deal={lastDealView}
             onRetryPayment={() => retryPaymentMutation.mutate(lastDealView.id)}
             retrying={retryPaymentMutation.isPending}
+            onPayPenalty={() => penaltyPaymentMutation.mutate(lastDealView.id)}
+            payingPenalty={
+              penaltyPaymentMutation.isPending &&
+              penaltyPaymentMutation.variables === lastDealView.id
+            }
           />
         </div>
       )}
@@ -628,6 +650,7 @@ export function AdminRentalDealsSection() {
             cancelMutation.isPending ||
             confirmMutation.isPending ||
             retryPaymentMutation.isPending ||
+            penaltyPaymentMutation.isPending ||
             updateNextPaymentMutation.isPending ||
             finishMutation.isPending ||
             openDocumentMutation.isPending
@@ -685,6 +708,28 @@ export function AdminRentalDealsSection() {
                     </span>
                   </span>
                 </div>
+                {deal.penalty && (
+                  <div className="rental-deal-field">
+                    <span className="rental-deal-field__label">
+                      Неустойка за просрочку
+                    </span>
+                    <span>
+                      {deal.penalty.outstandingDays > 0
+                        ? `${formatRubles(deal.penalty.outstandingAmountKop)} · ${deal.penalty.outstandingDays} дн.`
+                        : `Оплачено ${formatRubles(deal.penalty.paidAmountKop)}`}{' '}
+                      <span
+                        className={statusBadgeClass(
+                          deal.penalty.paymentStatus === 'none' ||
+                            deal.penalty.paymentStatus === 'accruing'
+                            ? 'pending'
+                            : deal.penalty.paymentStatus,
+                        )}
+                      >
+                        {penaltyStatusLabel(deal.penalty.paymentStatus)}
+                      </span>
+                    </span>
+                  </div>
+                )}
                 <div className="rental-deal-field">
                   <span className="rental-deal-field__label">Способ оплаты</span>
                   <span>{paymentMethodLabel(deal.paymentMethod)}</span>
@@ -898,6 +943,41 @@ export function AdminRentalDealsSection() {
                     Повторить оплату
                   </button>
                 )}
+                {deal.penalty &&
+                  deal.penalty.isFixed &&
+                  deal.penalty.outstandingDays > 0 &&
+                  deal.penalty.paymentStatus === 'pending' &&
+                  deal.penalty.paymentUrl && (
+                    <a
+                      className="button button--ghost"
+                      href={deal.penalty.paymentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Ссылка на оплату неустойки
+                    </a>
+                  )}
+                {deal.penalty &&
+                  deal.penalty.isFixed &&
+                  deal.penalty.outstandingDays > 0 &&
+                  !(
+                    deal.penalty.paymentStatus === 'pending' &&
+                    deal.penalty.paymentUrl
+                  ) && (
+                    <button
+                      className="button button--ghost"
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => penaltyPaymentMutation.mutate(deal.id)}
+                    >
+                      {penaltyPaymentMutation.isPending &&
+                      penaltyPaymentMutation.variables === deal.id
+                        ? 'Создание ссылки…'
+                        : deal.penalty.paymentStatus === 'failed'
+                          ? 'Повторить оплату неустойки'
+                          : 'Оплатить неустойку'}
+                    </button>
+                  )}
                 {canCancel && (
                   <button
                     className="button button--ghost"

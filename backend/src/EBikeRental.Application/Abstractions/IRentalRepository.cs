@@ -63,6 +63,10 @@ public interface IRentalRepository
         Guid rentalId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Payment>> GetPaymentsAsync(
+        Guid rentalId,
+        CancellationToken cancellationToken = default);
+
     Task<Payment?> GetPaymentForPeriodAsync(
         Guid rentalId,
         DateOnly periodStart,

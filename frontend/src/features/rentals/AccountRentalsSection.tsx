@@ -20,13 +20,14 @@ export function AccountRentalsSection() {
     refetchInterval: (query) =>
       query.state.data?.some(
         (deal) =>
-          deal.status === 'active' &&
-          (deal.paymentStatus === 'pending' ||
-            deal.paymentStatus === 'missing' ||
-            deal.documentStatus === 'pending' ||
-            deal.handoverDocumentStatus === 'pending' ||
-            deal.returnDocumentStatus === 'pending' ||
-            (deal.paymentStatus === 'succeeded' && !deal.cardLinked)),
+          deal.penalty?.paymentStatus === 'pending' ||
+          (deal.status === 'active' &&
+            (deal.paymentStatus === 'pending' ||
+              deal.paymentStatus === 'missing' ||
+              deal.documentStatus === 'pending' ||
+              deal.handoverDocumentStatus === 'pending' ||
+              deal.returnDocumentStatus === 'pending' ||
+              (deal.paymentStatus === 'succeeded' && !deal.cardLinked))),
       )
         ? 5000
         : false,
@@ -34,6 +35,13 @@ export function AccountRentalsSection() {
 
   const retryPaymentMutation = useMutation({
     mutationFn: rentalsApi.retryMyPayment,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['my-rental-deals'] })
+    },
+  })
+
+  const penaltyPaymentMutation = useMutation({
+    mutationFn: rentalsApi.createMyPenaltyPayment,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['my-rental-deals'] })
     },
@@ -65,11 +73,11 @@ export function AccountRentalsSection() {
 
   return (
     <div className="rental-deal-list">
-      {retryPaymentMutation.isError && (
+      {(retryPaymentMutation.isError || penaltyPaymentMutation.isError) && (
         <p className="error">
           Не удалось создать ссылку на оплату:{' '}
-          {retryPaymentMutation.error instanceof Error
-            ? retryPaymentMutation.error.message
+          {(retryPaymentMutation.error ?? penaltyPaymentMutation.error) instanceof Error
+            ? (retryPaymentMutation.error ?? penaltyPaymentMutation.error)!.message
             : 'неизвестная ошибка'}
         </p>
       )}
@@ -123,6 +131,11 @@ export function AccountRentalsSection() {
             retrying={
               retryPaymentMutation.isPending &&
               retryPaymentMutation.variables === deal.id
+            }
+            onPayPenalty={() => penaltyPaymentMutation.mutate(deal.id)}
+            payingPenalty={
+              penaltyPaymentMutation.isPending &&
+              penaltyPaymentMutation.variables === deal.id
             }
           />
         </article>

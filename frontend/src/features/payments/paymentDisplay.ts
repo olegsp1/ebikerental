@@ -6,7 +6,7 @@ export const paymentTypeLabels: Record<string, string> = {
   deposit_hold: 'Залог (удержание)',
   deposit_release: 'Залог (возврат)',
   refund: 'Возврат',
-  penalty: 'Штраф',
+  penalty: 'Неустойка',
 }
 
 export function paymentTypeLabel(paymentType: AdminPaymentType): string {

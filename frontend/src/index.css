@@ -2219,6 +2219,33 @@ textarea {
   margin-top: 0.25rem;
 }
 
+.rental-penalty {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.rental-penalty p {
+  margin: 0;
+}
+
+.rental-penalty__qr {
+  display: grid;
+  justify-items: start;
+  margin: 0;
+}
+
+.rental-penalty__qr img {
+  width: 150px;
+  height: 150px;
+  padding: 0.5rem;
+  border-radius: 2px;
+  background: var(--light);
+  border: 1px solid var(--border);
+}
+
 .rental-payment__qr {
   display: grid;
   gap: 0.35rem;

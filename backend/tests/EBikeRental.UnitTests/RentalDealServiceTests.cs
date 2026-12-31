@@ -1972,6 +1972,448 @@ public sealed class RentalDealServiceTests
         Assert.False(rental.LinkMethodOnNextPayment);
     }
 
+    [Fact]
+    public async Task GetForUserAsync_AccruesLateReturnPenaltyFromFirstUnpaidDay()
+    {
+        var fixture = new Fixture();
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+
+        fixture.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
+        var beforeDue = Assert.Single(await fixture.Service.GetForUserAsync(fixture.User.Id));
+        Assert.Null(beforeDue.Penalty);
+
+        fixture.Clock.UtcNow = new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
+        var overdue = Assert.Single(await fixture.Service.GetForUserAsync(fixture.User.Id));
+
+        Assert.NotNull(overdue.Penalty);
+        Assert.Equal(new DateOnly(2026, 12, 7), overdue.Penalty!.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 9), overdue.Penalty.PeriodEnd);
+        Assert.Equal(3, overdue.Penalty.AccruedDays);
+        Assert.Equal(150_000, overdue.Penalty.AccruedAmountKop);
+        Assert.Equal(3, overdue.Penalty.OutstandingDays);
+        Assert.Equal(150_000, overdue.Penalty.OutstandingAmountKop);
+        Assert.False(overdue.Penalty.IsFixed);
+        Assert.Equal("accruing", overdue.Penalty.PaymentStatus);
+        Assert.Null(overdue.Penalty.PaymentUrl);
+        Assert.DoesNotContain(fixture.Rentals.Payments, payment =>
+            payment.Kind == PaymentKind.Penalty);
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreatePenaltyPaymentAsync(rental.Id, fixture.User.Id));
+        Assert.Equal("penalty_not_fixed", exception.Code);
+        Assert.Equal(409, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task LateReturnPenalty_RemainsPayableAfterRentalFinished()
+    {
+        var fixture = new Fixture(new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero));
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+
+        var finishedFlow = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(14, 30),
+                "Без повреждений",
+                ""),
+            null,
+            null);
+
+        Assert.NotNull(finishedFlow);
+        Assert.NotNull(finishedFlow!.Penalty);
+        Assert.Equal(2, finishedFlow.Penalty!.AccruedDays);
+        Assert.Equal(100_000, finishedFlow.Penalty.OutstandingAmountKop);
+
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+        var finished = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(finished);
+        Assert.Equal("finished", finished!.Status);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
+        Assert.NotNull(finished.Penalty);
+        Assert.Equal(2, finished.Penalty!.OutstandingDays);
+        Assert.Equal(100_000, finished.Penalty.OutstandingAmountKop);
+
+        var withPenaltyPayment = await fixture.Service.CreatePenaltyPaymentAsync(
+            rental.Id,
+            fixture.User.Id);
+
+        Assert.NotNull(withPenaltyPayment);
+        Assert.NotNull(withPenaltyPayment!.Penalty);
+        Assert.Equal("pending", withPenaltyPayment.Penalty!.PaymentStatus);
+        Assert.Equal(100_000, withPenaltyPayment.Penalty.OutstandingAmountKop);
+        Assert.Equal("https://pay.tbank.test/1", withPenaltyPayment.Penalty.PaymentUrl);
+        var penaltyPayment = Assert.Single(
+            fixture.Rentals.Payments,
+            payment => payment.Kind == PaymentKind.Penalty);
+        Assert.Equal(new DateOnly(2026, 12, 7), penaltyPayment.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 8), penaltyPayment.PeriodEnd);
+        Assert.Equal(100_000, penaltyPayment.AmountKop);
+        Assert.Equal(PaymentStatus.Pending, penaltyPayment.Status);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.False(init.Recurrent);
+        Assert.Null(init.CustomerKey);
+        Assert.Equal("0", init.OperationInitiatorType);
+
+        fixture.TBank.State = new TBankPaymentState(
+            "payment-1",
+            "CONFIRMED",
+            Confirmed: true,
+            Failed: false,
+            RebillId: "should-not-be-linked",
+            CardMask: "2200 **** **** 9999");
+        var paid = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(paid);
+        Assert.Equal("finished", paid!.Status);
+        Assert.Equal(RentalStatus.Finished, rental.Status);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Equal(BikeStatus.Available, fixture.Bike.Status);
+        Assert.Equal(PaymentStatus.Succeeded, penaltyPayment.Status);
+        Assert.Null(penaltyPayment.MethodId);
+        var method = Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal("rebill-1", method.Token);
+        Assert.NotNull(paid.Penalty);
+        Assert.Equal("succeeded", paid.Penalty!.PaymentStatus);
+        Assert.Equal(0, paid.Penalty.OutstandingDays);
+        Assert.Equal(2, paid.Penalty.PaidDays);
+        Assert.Equal(100_000, paid.Penalty.PaidAmountKop);
+        Assert.Null(paid.Penalty.PaymentUrl);
+    }
+
+    [Fact]
+    public async Task LateReturnPenalty_RenewalUnpaidShowsSeparatePenaltyPayment()
+    {
+        var fixture = new Fixture();
+        var (rental, _, initialMethod) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.TBank.ChargeResult = new TBankPaymentState(
+            "payment-1",
+            "REJECTED",
+            Confirmed: false,
+            Failed: true);
+        await fixture.Service.ProcessDueRenewalsAsync();
+        fixture.Clock.UtcNow = new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
+
+        var overdue = Assert.Single(await fixture.Service.GetForUserAsync(fixture.User.Id));
+        Assert.Equal("failed", overdue.PaymentStatus);
+        Assert.Equal(350_000, overdue.AmountKop);
+        Assert.NotNull(overdue.Penalty);
+        Assert.False(overdue.Penalty!.IsFixed);
+        Assert.Equal("accruing", overdue.Penalty.PaymentStatus);
+        Assert.Equal(3, overdue.Penalty.OutstandingDays);
+        Assert.Equal(150_000, overdue.Penalty.OutstandingAmountKop);
+
+        var notFixed = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreatePenaltyPaymentAsync(rental.Id, fixture.User.Id));
+        Assert.Equal("penalty_not_fixed", notFixed.Code);
+        Assert.Equal(409, notFixed.StatusCode);
+        Assert.DoesNotContain(fixture.Rentals.Payments, payment =>
+            payment.Kind == PaymentKind.Penalty);
+
+        var finishedFlow = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 9),
+                new TimeOnly(14, 30),
+                "Без повреждений",
+                ""),
+            null,
+            null);
+        Assert.NotNull(finishedFlow);
+        Assert.False(finishedFlow!.Penalty!.IsFixed);
+
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+        var finished = await fixture.Service.RefreshAsync(rental.Id);
+        Assert.NotNull(finished);
+        Assert.Equal("finished", finished!.Status);
+        Assert.True(finished.Penalty!.IsFixed);
+
+        var result = await fixture.Service.CreatePenaltyPaymentAsync(
+            rental.Id,
+            fixture.User.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal("finished", result!.Status);
+        Assert.Equal("failed", result.PaymentStatus);
+        Assert.Equal(350_000, result.AmountKop);
+        Assert.NotNull(result.Penalty);
+        Assert.True(result.Penalty!.IsFixed);
+        Assert.Equal("pending", result.Penalty.PaymentStatus);
+        Assert.Equal(3, result.Penalty.OutstandingDays);
+        Assert.Equal(150_000, result.Penalty.OutstandingAmountKop);
+        Assert.NotNull(result.Penalty.PaymentUrl);
+        Assert.Equal(3, fixture.Rentals.Payments.Count);
+        var dailyRenewal = Assert.Single(
+            fixture.Rentals.Payments,
+            payment => payment.Kind == PaymentKind.Daily && payment.Status == PaymentStatus.Failed);
+        Assert.Equal(rental.Id, dailyRenewal.RentalId);
+        var penaltyPayment = Assert.Single(
+            fixture.Rentals.Payments,
+            payment => payment.Kind == PaymentKind.Penalty);
+        Assert.Equal(new DateOnly(2026, 12, 7), penaltyPayment.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 9), penaltyPayment.PeriodEnd);
+        Assert.Equal(150_000, penaltyPayment.AmountKop);
+        Assert.Equal(PaymentStatus.Pending, penaltyPayment.Status);
+
+        var handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: "payment-2",
+                OrderId: penaltyPayment.Id.ToString("N"),
+                Status: "CONFIRMED",
+                Success: true));
+        Assert.True(handled);
+        Assert.Equal(PaymentStatus.Succeeded, penaltyPayment.Status);
+        Assert.Null(penaltyPayment.MethodId);
+        Assert.Null(rental.NextPaymentDue);
+        Assert.Equal(RentalStatus.Finished, rental.Status);
+        Assert.Equal(PaymentStatus.Failed, dailyRenewal.Status);
+        Assert.Single(fixture.Rentals.PaymentMethods);
+        Assert.Equal(initialMethod.Id, Assert.Single(fixture.Rentals.PaymentMethods).Id);
+
+        var view = Assert.Single(await fixture.Service.GetForUserAsync(fixture.User.Id));
+        Assert.Equal("failed", view.PaymentStatus);
+        Assert.Equal(350_000, view.AmountKop);
+        Assert.Equal("succeeded", view.Penalty!.PaymentStatus);
+        Assert.Equal(0, view.Penalty.OutstandingDays);
+        Assert.Equal(3, view.Penalty.PaidDays);
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreatePenaltyPaymentAsync(rental.Id, fixture.User.Id));
+        Assert.Equal("penalty_not_due", exception.Code);
+        Assert.Equal(409, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task LateRenewalSuccess_FixesPenaltyForGapDays()
+    {
+        var fixture = new Fixture();
+        var (rental, _, method) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        fixture.Clock.UtcNow = new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
+        var overdue = Assert.Single(await fixture.Service.GetForUserAsync(fixture.User.Id));
+        Assert.False(overdue.Penalty!.IsFixed);
+        Assert.Equal("accruing", overdue.Penalty.PaymentStatus);
+
+        fixture.Rentals.Payments.Add(new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = fixture.User.Id,
+            RentalId = rental.Id,
+            MethodId = method.Id,
+            MethodType = PaymentMethodType.Card,
+            Kind = PaymentKind.Daily,
+            PeriodStart = new DateOnly(2026, 12, 7),
+            PeriodEnd = new DateOnly(2026, 12, 13),
+            AmountKop = 350_000,
+            Status = PaymentStatus.Succeeded,
+            ProviderTxId = "payment-late",
+            PaidAt = fixture.Clock.UtcNow,
+            CreatedAt = fixture.Clock.UtcNow
+        });
+        rental.NextPaymentDue = new DateOnly(2026, 12, 14);
+
+        var refreshed = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(refreshed);
+        Assert.Equal("active", refreshed!.Status);
+        Assert.NotNull(refreshed.Penalty);
+        Assert.True(refreshed.Penalty!.IsFixed);
+        Assert.Equal(new DateOnly(2026, 12, 7), refreshed.Penalty.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 8), refreshed.Penalty.PeriodEnd);
+        Assert.Equal(2, refreshed.Penalty.AccruedDays);
+        Assert.Equal(100_000, refreshed.Penalty.AccruedAmountKop);
+        Assert.Equal(2, refreshed.Penalty.OutstandingDays);
+        Assert.Equal(100_000, refreshed.Penalty.OutstandingAmountKop);
+        Assert.Equal("none", refreshed.Penalty.PaymentStatus);
+        Assert.Null(refreshed.Penalty.PaymentUrl);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+        Assert.DoesNotContain(fixture.Rentals.Payments, payment =>
+            payment.Kind == PaymentKind.Penalty);
+
+        var withPenalty = await fixture.Service.CreatePenaltyPaymentAsync(
+            rental.Id,
+            fixture.User.Id);
+        Assert.NotNull(withPenalty);
+        Assert.Equal("pending", withPenalty!.Penalty!.PaymentStatus);
+        Assert.Equal(100_000, withPenalty.Penalty.OutstandingAmountKop);
+        var penaltyPayment = Assert.Single(
+            fixture.Rentals.Payments,
+            payment => payment.Kind == PaymentKind.Penalty);
+        Assert.Equal(new DateOnly(2026, 12, 7), penaltyPayment.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 8), penaltyPayment.PeriodEnd);
+    }
+
+    [Fact]
+    public async Task LateReturnPenalty_SbpCreatesOneOffQrWithoutRecurring()
+    {
+        var fixture = new Fixture(new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero));
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7,
+            withPaymentMethod: false,
+            paymentMethodType: PaymentMethodType.Sbp);
+        await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(14, 30),
+                "Без повреждений",
+                ""),
+            null,
+            null);
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+        var finished = await fixture.Service.RefreshAsync(rental.Id);
+        Assert.True(finished!.Penalty!.IsFixed);
+
+        var result = await fixture.Service.CreatePenaltyPaymentAsync(
+            rental.Id,
+            fixture.User.Id);
+
+        Assert.NotNull(result);
+        Assert.NotNull(result!.Penalty);
+        Assert.Equal("pending", result.Penalty!.PaymentStatus);
+        Assert.Equal("sbp", result.Penalty.PaymentMethod);
+        Assert.Equal(100_000, result.Penalty.OutstandingAmountKop);
+        Assert.Equal("https://qr.tbank.test/payment-1", result.Penalty.PaymentUrl);
+        Assert.NotNull(result.Penalty.QrCodeDataUrl);
+        var init = Assert.Single(fixture.TBank.InitRequests);
+        Assert.Equal(TBankPaymentMethod.Sbp, init.Method);
+        Assert.False(init.Recurrent);
+        Assert.Null(init.OperationInitiatorType);
+        Assert.Null(init.CustomerKey);
+        Assert.Equal(1, fixture.TBank.GetQrCalls);
+        Assert.Empty(fixture.Rentals.PaymentMethods);
+    }
+
+    [Fact]
+    public async Task FinishAsync_CapsPenaltyAndFailsStalePendingPenaltyPayment()
+    {
+        var fixture = new Fixture(new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero));
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        var stalePenalty = new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = fixture.User.Id,
+            RentalId = rental.Id,
+            MethodType = PaymentMethodType.Card,
+            Kind = PaymentKind.Penalty,
+            PeriodStart = new DateOnly(2026, 12, 7),
+            PeriodEnd = new DateOnly(2026, 12, 9),
+            AmountKop = 150_000,
+            Status = PaymentStatus.Pending,
+            ProviderTxId = "stale-penalty-1",
+            PaymentUrl = "https://pay.tbank.test/stale",
+            CreatedAt = fixture.Clock.UtcNow
+        };
+        fixture.Rentals.Payments.Add(stalePenalty);
+
+        var finishedFlow = await fixture.Service.FinishAsync(
+            new FinishRentalDealCommand(
+                rental.Id,
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(10, 0),
+                "Без повреждений",
+                ""),
+            null,
+            null);
+
+        Assert.NotNull(finishedFlow);
+        Assert.Equal(PaymentStatus.Failed, stalePenalty.Status);
+        Assert.NotNull(finishedFlow!.Penalty);
+        Assert.Equal(new DateOnly(2026, 12, 8), finishedFlow.Penalty!.PeriodEnd);
+        Assert.Equal(2, finishedFlow.Penalty.OutstandingDays);
+        Assert.Equal(100_000, finishedFlow.Penalty.OutstandingAmountKop);
+        Assert.Equal("accruing", finishedFlow.Penalty.PaymentStatus);
+        Assert.False(finishedFlow.Penalty.IsFixed);
+
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+        var finished = await fixture.Service.RefreshAsync(rental.Id);
+        Assert.NotNull(finished);
+        Assert.Equal("finished", finished!.Status);
+        Assert.True(finished.Penalty!.IsFixed);
+        Assert.Equal("none", finished.Penalty.PaymentStatus);
+
+        var fresh = await fixture.Service.CreatePenaltyPaymentAsync(
+            rental.Id,
+            fixture.User.Id);
+        Assert.NotNull(fresh);
+        Assert.Equal("pending", fresh!.Penalty!.PaymentStatus);
+        Assert.Equal(100_000, fresh.Penalty.OutstandingAmountKop);
+        Assert.Equal(
+            2,
+            fixture.Rentals.Payments.Count(payment => payment.Kind == PaymentKind.Penalty));
+    }
+
+    [Fact]
+    public async Task LateRenewalNotification_FixesPenaltyForGapDays()
+    {
+        var fixture = new Fixture(new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero));
+        var (rental, _, _) = fixture.AddActiveRental(
+            startDate: new DateOnly(2026, 11, 30),
+            termDays: 7);
+        var before = Assert.Single(await fixture.Service.GetForUserAsync(fixture.User.Id));
+        Assert.False(before.Penalty!.IsFixed);
+        var notFixed = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreatePenaltyPaymentAsync(rental.Id, fixture.User.Id));
+        Assert.Equal("penalty_not_fixed", notFixed.Code);
+
+        var renewal = new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = fixture.User.Id,
+            RentalId = rental.Id,
+            MethodType = PaymentMethodType.Sbp,
+            Kind = PaymentKind.Daily,
+            PeriodStart = new DateOnly(2026, 12, 7),
+            PeriodEnd = new DateOnly(2026, 12, 13),
+            AmountKop = 350_000,
+            Status = PaymentStatus.Pending,
+            ProviderTxId = "provider-renewal",
+            CreatedAt = fixture.Clock.UtcNow
+        };
+        fixture.Rentals.Payments.Add(renewal);
+
+        var handled = await fixture.Service.ProcessPaymentNotificationAsync(
+            new TBankPaymentNotification(
+                PaymentId: "provider-renewal",
+                OrderId: renewal.Id.ToString("N"),
+                Status: "CONFIRMED",
+                Success: true));
+
+        Assert.True(handled);
+        Assert.Equal(PaymentStatus.Succeeded, renewal.Status);
+        Assert.Equal(new DateOnly(2026, 12, 14), rental.NextPaymentDue);
+
+        var view = Assert.Single(await fixture.Service.GetForUserAsync(fixture.User.Id));
+        Assert.NotNull(view.Penalty);
+        Assert.True(view.Penalty!.IsFixed);
+        Assert.Equal(new DateOnly(2026, 12, 7), view.Penalty.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 12, 8), view.Penalty.PeriodEnd);
+        Assert.Equal(2, view.Penalty.AccruedDays);
+        Assert.Equal(100_000, view.Penalty.OutstandingAmountKop);
+        Assert.Equal("none", view.Penalty.PaymentStatus);
+        Assert.DoesNotContain(fixture.Rentals.Payments, payment =>
+            payment.Kind == PaymentKind.Penalty);
+
+        var withPenalty = await fixture.Service.CreatePenaltyPaymentAsync(
+            rental.Id,
+            fixture.User.Id);
+        Assert.NotNull(withPenalty);
+        Assert.Equal("pending", withPenalty!.Penalty!.PaymentStatus);
+        Assert.Equal(100_000, withPenalty.Penalty.OutstandingAmountKop);
+    }
+
     private sealed class Fixture
     {
         public Fixture(DateTimeOffset? now = null)
@@ -2336,6 +2778,7 @@ public sealed class RentalDealServiceTests
         {
             var hasActiveAttempt = Payments.Any(item =>
                 item.RentalId == payment.RentalId &&
+                item.Kind == payment.Kind &&
                 item.PeriodStart == payment.PeriodStart &&
                 (item.Status == PaymentStatus.Pending ||
                  item.Status == PaymentStatus.Succeeded));
@@ -2430,9 +2873,26 @@ public sealed class RentalDealServiceTests
             Guid rentalId,
             CancellationToken cancellationToken = default)
         {
-            var payment = OrderedPayments(rentalId).FirstOrDefault();
+            var payment = OrderedPayments(rentalId)
+                .FirstOrDefault(item => item.Kind == PaymentKind.Daily);
             AttachMethod(payment);
             return Task.FromResult(payment);
+        }
+
+        public Task<IReadOnlyList<Payment>> GetPaymentsAsync(
+            Guid rentalId,
+            CancellationToken cancellationToken = default)
+        {
+            var payments = Payments
+                .Where(item => item.RentalId == rentalId)
+                .OrderBy(item => item.CreatedAt)
+                .ToList();
+            foreach (var payment in payments)
+            {
+                AttachMethod(payment);
+            }
+
+            return Task.FromResult<IReadOnlyList<Payment>>(payments);
         }
 
         public Task<Payment?> GetPaymentForPeriodAsync(
@@ -2441,7 +2901,9 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
         {
             var payment = OrderedPayments(rentalId)
-                .FirstOrDefault(item => item.PeriodStart == periodStart);
+                .FirstOrDefault(item =>
+                    item.Kind == PaymentKind.Daily &&
+                    item.PeriodStart == periodStart);
             AttachMethod(payment);
             return Task.FromResult(payment);
         }
@@ -2451,7 +2913,9 @@ public sealed class RentalDealServiceTests
             CancellationToken cancellationToken = default)
         {
             var payment = OrderedPayments(rentalId)
-                .FirstOrDefault(item => item.Status == PaymentStatus.Succeeded);
+                .FirstOrDefault(item =>
+                    item.Kind == PaymentKind.Daily &&
+                    item.Status == PaymentStatus.Succeeded);
             AttachMethod(payment);
             return Task.FromResult(payment);
         }
@@ -2463,7 +2927,8 @@ public sealed class RentalDealServiceTests
                 .Where(payment =>
                     (payment.Status == PaymentStatus.Pending &&
                      payment.ProviderTxId != null) ||
-                    (payment.Status == PaymentStatus.Succeeded &&
+                    (payment.Kind == PaymentKind.Daily &&
+                     payment.Status == PaymentStatus.Succeeded &&
                      payment.MethodId == null &&
                      Rentals.Any(rental =>
                          rental.Id == payment.RentalId &&

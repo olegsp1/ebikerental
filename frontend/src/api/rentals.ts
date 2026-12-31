@@ -18,6 +18,8 @@ export const rentalsApi = {
     api.post<RentalDeal>(`/admin/rental-deals/${id}/confirm`, {}),
   retryPayment: (id: string) =>
     api.post<RentalDeal>(`/admin/rental-deals/${id}/retry-payment`, {}),
+  createPenaltyPayment: (id: string) =>
+    api.post<RentalDeal>(`/admin/rental-deals/${id}/penalty-payment`, {}),
   updateNextPayment: (id: string, payload: UpdateRentalNextPaymentPayload) =>
     api.patch<RentalDeal>(`/admin/rental-deals/${id}/next-payment`, payload),
   finish: (id: string, payload: FinishRentalDealPayload) =>
@@ -25,4 +27,6 @@ export const rentalsApi = {
   myDeals: () => api.get<RentalDeal[]>('/account/rental-deals'),
   retryMyPayment: (id: string) =>
     api.post<RentalDeal>(`/account/rental-deals/${id}/retry-payment`, {}),
+  createMyPenaltyPayment: (id: string) =>
+    api.post<RentalDeal>(`/account/rental-deals/${id}/penalty-payment`, {}),
 }

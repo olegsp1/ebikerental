@@ -20,6 +20,18 @@ export const paymentStatusLabels: Record<string, string> = {
   missing: 'Ожидает подписания документов',
 }
 
+export const penaltyStatusLabels: Record<string, string> = {
+  accruing: 'Начисляется',
+  none: 'Не оплачена',
+  pending: 'Ожидает оплаты',
+  succeeded: 'Оплачено',
+  failed: 'Платёж не прошёл',
+}
+
+export function penaltyStatusLabel(status: string): string {
+  return penaltyStatusLabels[status] ?? status
+}
+
 export const documentStatusLabels: Record<string, string> = {
   draft: 'Черновик',
   pending: 'Ожидает подписания',

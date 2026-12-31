@@ -33,6 +33,23 @@ public sealed record RentalBatteryView(
     int ValueKop,
     int LossPenaltyKop);
 
+public sealed record RentalPenaltyView(
+    int AccruedDays,
+    int PaidDays,
+    int OutstandingDays,
+    int AccruedAmountKop,
+    int PaidAmountKop,
+    int OutstandingAmountKop,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    Guid? PaymentId,
+    string PaymentStatus,
+    string PaymentMethod,
+    string? PaymentUrl,
+    string? QrCodeDataUrl,
+    DateTimeOffset? PaidAt,
+    bool IsFixed);
+
 public sealed record RentalDealView(
     Guid Id,
     Guid UserId,
@@ -74,6 +91,7 @@ public sealed record RentalDealView(
     string? ReturnCondition,
     string? DamageDescription,
     IReadOnlyList<RentalBatteryView> Batteries,
-    int BatteriesDailyPriceKop);
+    int BatteriesDailyPriceKop,
+    RentalPenaltyView? Penalty);
 
 public sealed record RentalRefreshResult(int Checked, int Succeeded, int Failed);

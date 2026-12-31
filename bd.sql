@@ -335,7 +335,7 @@ CREATE INDEX idx_payments_user   ON payments(user_id, created_at DESC);
 CREATE INDEX idx_payments_pending ON payments(created_at) WHERE status = 'pending';
 CREATE INDEX idx_payments_sbp_request_key ON payments(sbp_request_key) WHERE sbp_request_key IS NOT NULL;
 CREATE UNIQUE INDEX uq_payments_active_period
-    ON payments(rental_id, period_start)
+    ON payments(rental_id, kind, period_start)
     WHERE status IN ('pending', 'succeeded') AND period_start IS NOT NULL;
 
 -- ============ Защита от правок доказательств ============

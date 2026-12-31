@@ -29,6 +29,23 @@ public sealed record RentalBatteryResponse(
     int ValueKop,
     int LossPenaltyKop);
 
+public sealed record RentalPenaltyResponse(
+    int AccruedDays,
+    int PaidDays,
+    int OutstandingDays,
+    int AccruedAmountKop,
+    int PaidAmountKop,
+    int OutstandingAmountKop,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    Guid? PaymentId,
+    string PaymentStatus,
+    string PaymentMethod,
+    string? PaymentUrl,
+    string? QrCodeDataUrl,
+    DateTimeOffset? PaidAt,
+    bool IsFixed);
+
 public sealed record RentalDealResponse(
     Guid Id,
     Guid UserId,
@@ -70,7 +87,8 @@ public sealed record RentalDealResponse(
     string? ReturnCondition,
     string? DamageDescription,
     IReadOnlyList<RentalBatteryResponse> Batteries,
-    int BatteriesDailyPriceKop)
+    int BatteriesDailyPriceKop,
+    RentalPenaltyResponse? Penalty)
 {
     public static RentalDealResponse FromModel(RentalDealView view) => new(
         view.Id,
@@ -122,5 +140,23 @@ public sealed record RentalDealResponse(
                 battery.ValueKop,
                 battery.LossPenaltyKop))
             .ToList(),
-        view.BatteriesDailyPriceKop);
+        view.BatteriesDailyPriceKop,
+        view.Penalty is null
+            ? null
+            : new RentalPenaltyResponse(
+                view.Penalty.AccruedDays,
+                view.Penalty.PaidDays,
+                view.Penalty.OutstandingDays,
+                view.Penalty.AccruedAmountKop,
+                view.Penalty.PaidAmountKop,
+                view.Penalty.OutstandingAmountKop,
+                view.Penalty.PeriodStart,
+                view.Penalty.PeriodEnd,
+                view.Penalty.PaymentId,
+                view.Penalty.PaymentStatus,
+                view.Penalty.PaymentMethod,
+                view.Penalty.PaymentUrl,
+                view.Penalty.QrCodeDataUrl,
+                view.Penalty.PaidAt,
+                view.Penalty.IsFixed));
 }

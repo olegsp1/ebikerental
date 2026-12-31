@@ -3,9 +3,11 @@ import { formatRubles } from '../bikes/bikeDisplay'
 import { useShopInfo } from '../shop/useShopInfo'
 import {
   formatDateOnly,
+  formatDateTime,
   isReturnActPending,
   paymentMethodLabel,
   paymentStatusLabel,
+  penaltyStatusLabel,
   recurringStatusLabel,
   signingStatusKey,
   signingStatusLabel,
@@ -17,6 +19,8 @@ interface RentalPaymentPanelProps {
   deal: RentalDeal
   onRetryPayment?: () => void
   retrying?: boolean
+  onPayPenalty?: () => void
+  payingPenalty?: boolean
   requireRecurringConsent?: boolean
 }
 
@@ -52,6 +56,8 @@ export function RentalPaymentPanel({
   deal,
   onRetryPayment,
   retrying = false,
+  onPayPenalty,
+  payingPenalty = false,
   requireRecurringConsent = false,
 }: RentalPaymentPanelProps) {
   const [recurringConsent, setRecurringConsent] = useState(false)
@@ -196,6 +202,106 @@ export function RentalPaymentPanel({
             >
               {retrying ? 'Создание ссылки…' : 'Повторить оплату'}
             </button>
+          </div>
+        )}
+
+        {deal.penalty && (
+          <div className="rental-penalty">
+            <p className="eyebrow">Неустойка за просрочку возврата</p>
+            <h3>
+              {deal.penalty.outstandingDays > 0
+                ? deal.penalty.isFixed
+                  ? `${formatRubles(deal.penalty.outstandingAmountKop)} к оплате`
+                  : `${formatRubles(deal.penalty.outstandingAmountKop)} начислено`
+                : `Оплачено ${formatRubles(deal.penalty.paidAmountKop)}`}
+            </h3>
+            <p className="muted">
+              Период просрочки: {formatDateOnly(deal.penalty.periodStart)} —{' '}
+              {formatDateOnly(deal.penalty.periodEnd)} · {deal.penalty.accruedDays}{' '}
+              дн. × 500 ₽
+            </p>
+            {deal.penalty.paidDays > 0 && deal.penalty.outstandingDays > 0 && (
+              <p className="muted">
+                Оплачено: {deal.penalty.paidDays} дн. (
+                {formatRubles(deal.penalty.paidAmountKop)})
+              </p>
+            )}
+            <p>
+              Статус неустойки:{' '}
+              <span
+                className={statusBadgeClass(
+                  deal.penalty.paymentStatus === 'none' ||
+                    deal.penalty.paymentStatus === 'accruing'
+                    ? 'pending'
+                    : deal.penalty.paymentStatus,
+                )}
+              >
+                {penaltyStatusLabel(deal.penalty.paymentStatus)}
+              </span>
+            </p>
+            {deal.penalty.outstandingDays > 0 && !deal.penalty.isFixed && (
+              <p className="muted">
+                Сумма неустойки ещё не зафиксирована. Оплатить её можно будет
+                после оплаты следующего периода аренды или завершения аренды.
+              </p>
+            )}
+            {deal.penalty.outstandingDays > 0 && deal.penalty.isFixed && (
+              <>
+                {deal.penalty.paymentStatus === 'pending' &&
+                  deal.penalty.paymentUrl && (
+                    <p className="rental-payment__link">
+                      <a
+                        className="button button--ghost"
+                        href={deal.penalty.paymentUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {deal.penalty.paymentMethod === 'sbp'
+                          ? 'Оплатить неустойку через СБП'
+                          : 'Открыть ссылку на оплату неустойки'}
+                      </a>
+                    </p>
+                  )}
+                {deal.penalty.paymentStatus === 'pending' &&
+                  deal.penalty.qrCodeDataUrl && (
+                    <figure className="rental-penalty__qr">
+                      <img
+                        src={deal.penalty.qrCodeDataUrl}
+                        alt="QR-код для оплаты неустойки"
+                      />
+                    </figure>
+                  )}
+                {onPayPenalty &&
+                  !(
+                    deal.penalty.paymentStatus === 'pending' &&
+                    deal.penalty.paymentUrl
+                  ) && (
+                    <div className="rental-payment__retry">
+                      <button
+                        className="button"
+                        type="button"
+                        disabled={payingPenalty}
+                        onClick={onPayPenalty}
+                      >
+                        {payingPenalty
+                          ? 'Создание ссылки…'
+                          : deal.penalty.paymentStatus === 'failed'
+                            ? 'Повторить оплату неустойки'
+                            : 'Оплатить неустойку'}
+                      </button>
+                    </div>
+                  )}
+                <p className="muted">
+                  Неустойка оплачивается отдельно от арендных платежей и не
+                  продлевает аренду.
+                </p>
+              </>
+            )}
+            {deal.penalty.outstandingDays === 0 && deal.penalty.paidAt && (
+              <p className="muted">
+                Оплачена {formatDateTime(deal.penalty.paidAt)}
+              </p>
+            )}
           </div>
         )}
       </div>

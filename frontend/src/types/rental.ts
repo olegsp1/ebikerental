@@ -28,6 +28,24 @@ export interface RentalBattery {
   lossPenaltyKop: number
 }
 
+export interface RentalPenalty {
+  accruedDays: number
+  paidDays: number
+  outstandingDays: number
+  accruedAmountKop: number
+  paidAmountKop: number
+  outstandingAmountKop: number
+  periodStart: string
+  periodEnd: string
+  paymentId: string | null
+  paymentStatus: 'none' | 'pending' | 'succeeded' | 'failed' | string
+  paymentMethod: RentalPaymentMethod
+  paymentUrl: string | null
+  qrCodeDataUrl: string | null
+  paidAt: string | null
+  isFixed: boolean
+}
+
 export interface RentalDeal {
   id: string
   userId: string
@@ -70,6 +88,7 @@ export interface RentalDeal {
   damageDescription: string | null
   batteries: RentalBattery[]
   batteriesDailyPriceKop: number
+  penalty: RentalPenalty | null
 }
 
 export interface CreateRentalDealPayload {

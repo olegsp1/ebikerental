@@ -74,6 +74,10 @@
 - Apply the next-payment linking migration (adds
   `rentals.link_method_on_next_payment`) to an existing DB:
   `Get-Content -Raw db/migrations/20261230_add_rental_next_payment_linking.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the late-return penalty migration (adds `kind` to
+  `uq_payments_active_period` so a penalty payment and a daily payment can share a
+  period start date) to an existing DB:
+  `Get-Content -Raw db/migrations/20261231_add_late_return_penalty.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -282,6 +286,28 @@
   document statuses. `cancel` is allowed only before any succeeded payment: it
   re-checks `GetState` and returns `409` when a payment is already confirmed (refunds
   are not implemented).
+  Late-return penalty (`неустойка` per contract clause 5.9): 500 RUB (50 000 kop)
+  per calendar day from the day after a succeeded `daily` payment's `period_end`
+  through the confirmation date of the next period's payment (minus one day) or the
+  actual return date inclusive (capped at today); a late renewal therefore leaves a
+  fixed penalty gap while a finished rental is capped by its return date. No penalty
+  accrues while the rental term is paid/auto-renewed. While the next period is unpaid
+  and the rental is `active`, the penalty is still accruing (`isFixed=false`,
+  `paymentStatus='accruing'`) and cannot be paid: the penalty-payment endpoints return
+  `409 penalty_not_fixed`. Once the late renewal is paid or the return act is signed
+  and the rental is `finished`, the penalty becomes fixed (`isFixed=true`) and payable.
+  The view exposes `penalty` (`RentalPenaltyView`/`RentalPenaltyResponse`) separately
+  from the rental payment: accrued/paid/outstanding days and amounts, period, fixed
+  flag, and the current penalty payment status/link/QR.
+  `POST /api/admin/rental-deals/{id}/penalty-payment` and
+  `POST /api/account/rental-deals/{id}/penalty-payment` create (or reuse) a one-off
+  `payments.kind='penalty'` payment for the currently outstanding fixed days using
+  T-Bank `Init` without `Recurrent` (card `OperationInitiatorType=0`, or SBP QR),
+  marking older pending penalty attempts `failed`. Penalty collection is independent
+  from recurring payments: success never changes `next_payment_due` or links a saved
+  card/SBP method, and a pending penalty stays refreshable/payable after the return
+  act is signed and the rental is `finished`. Refresh fails stale pending penalty
+  payments when the accrued range changes, clears, or is no longer fixed.
 - T-Bank boundary: `ITBankClient` in Application, `TBankClient`/`TBankOptions` in
   Infrastructure. The token is SHA-256 over sorted top-level key/value pairs plus the
   terminal password; nested objects/arrays (`DATA`, `Receipt`) are excluded. Card `Init`
@@ -466,7 +492,7 @@
   `bikes.loss_penalty_kop` is the bike-loss penalty printed on page 3. Both default to
   0 and must be non-negative; zero renders as `—`.
 - One active rental per bike is enforced by `uq_active_rental_bike`. One active
-  (`pending`/`succeeded`) payment per rental period is enforced by
+  (`pending`/`succeeded`) payment per `(rental_id, kind, period_start)` is enforced by
   `uq_payments_active_period`; failed attempts are kept for history. A renewal
   payment is persisted as `pending` before `Init`, its `provider_tx_id` is saved
   before `Charge`, and an ambiguous `Charge` outcome is verified via `GetState`
@@ -486,7 +512,9 @@
   `payments.sbp_request_key` the SBP account-binding `RequestKey`, `paid_at` the
   confirmation time. `payments.kind` only allows `daily`, `deposit_hold`,
   `deposit_release`, `refund`, `penalty`; each deal/renewal period payment is `daily` for
-  `(daily_price_kop + Σ battery daily_price_kop) × term_days`.
+  `(daily_price_kop + Σ battery daily_price_kop) × term_days`, while late-return
+  penalty payments are `penalty` for `outstanding_days × 50 000` kop and stored with
+  the penalized date range in `period_start`/`period_end`.
   Rental duration is specified in days (1..365) and the contract rate token uses the
   full daily price. `payment_methods.token` stores the T-Bank `RebillId` (card) or
   `AccountToken` (SBP) — never a card number; `payments.method_id` links a payment to

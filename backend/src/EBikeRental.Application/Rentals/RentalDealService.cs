@@ -42,6 +42,16 @@ public interface IRentalDealService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Creates (or reuses) a separate one-off payment for the accrued late-return
+    /// penalty. Penalty collection is independent from recurring rental payments
+    /// and remains available after the rental is finished.
+    /// </summary>
+    Task<RentalDealView?> CreatePenaltyPaymentAsync(
+        Guid id,
+        Guid? ownerUserId = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Updates the payment method and the binding request applied to the next
     /// renewal payment of an active rental.
     /// </summary>
@@ -110,6 +120,7 @@ public sealed class RentalDealService(
     private const string PaymentProvider = "tbank";
     private const int MaxProviderDescriptionLength = 140;
     private const int MaxReturnTextLength = 2000;
+    private const int LateReturnPenaltyPerDayKop = 50_000;
 
     public async Task<RentalDealView?> CreateAsync(
         CreateRentalDealCommand command,
@@ -432,7 +443,146 @@ public sealed class RentalDealService(
             }
         }
 
+        // Penalty payments are refreshed independently from the rental status so a
+        // pending penalty can still be confirmed after the rental is finished.
+        await RefreshPendingPenaltyPaymentsAsync(rental, cancellationToken);
+        await ReconcilePenaltyPaymentsAsync(rental, cancellationToken);
+        payment = await rentals.GetLatestPaymentAsync(id, cancellationToken) ?? payment;
+
         return await ToViewAsync(rental, payment, cancellationToken);
+    }
+
+    public async Task<RentalDealView?> CreatePenaltyPaymentAsync(
+        Guid id,
+        Guid? ownerUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var rental = await rentals.GetRentalAsync(id, cancellationToken);
+        if (rental is null ||
+            (ownerUserId is { } ownerId && rental.UserId != ownerId))
+        {
+            return null;
+        }
+
+        var now = clock.GetUtcNow();
+        var payments = await rentals.GetPaymentsAsync(id, cancellationToken);
+        var penalty = CalculatePenalty(rental, payments, GetBusinessToday());
+        if (penalty is null ||
+            penalty.OutstandingDays <= 0 ||
+            penalty.OutstandingStart is not { } outstandingStart)
+        {
+            throw new RentalDealException(
+                "penalty_not_due",
+                "Задолженность по неустойке отсутствует.",
+                409);
+        }
+
+        if (!penalty.IsFixed)
+        {
+            throw new RentalDealException(
+                "penalty_not_fixed",
+                "Сумма неустойки ещё не зафиксирована. Оплатить неустойку можно после оплаты следующего периода аренды или завершения аренды.",
+                409);
+        }
+
+        var existingPending = payments
+            .Where(payment =>
+                payment.Kind == PaymentKind.Penalty &&
+                payment.Status == PaymentStatus.Pending &&
+                payment.PeriodStart == outstandingStart &&
+                payment.PeriodEnd == penalty.PeriodEnd &&
+                payment.AmountKop == penalty.OutstandingAmountKop)
+            .OrderByDescending(payment => payment.CreatedAt)
+            .FirstOrDefault();
+        if (existingPending is not null &&
+            !string.IsNullOrWhiteSpace(existingPending.ProviderTxId) &&
+            !string.IsNullOrWhiteSpace(existingPending.PaymentUrl))
+        {
+            var latestDaily = await rentals.GetLatestPaymentAsync(id, cancellationToken);
+            return await ToViewAsync(rental, latestDaily, cancellationToken);
+        }
+
+        var changed = false;
+        foreach (var pending in payments.Where(payment =>
+                     payment.Kind == PaymentKind.Penalty &&
+                     payment.Status == PaymentStatus.Pending))
+        {
+            pending.Status = PaymentStatus.Failed;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await rentals.SaveChangesAsync(cancellationToken);
+        }
+
+        var methodType = rental.PaymentMethodType;
+        var contractNumber = (await ResolveFrameworkContractReferenceAsync(
+            rental.ContractDocumentId,
+            rental,
+            cancellationToken)).Number;
+        var payment = new Payment
+        {
+            Id = Guid.NewGuid(),
+            UserId = rental.UserId,
+            RentalId = rental.Id,
+            MethodId = null,
+            Method = null,
+            MethodType = methodType,
+            Kind = PaymentKind.Penalty,
+            PeriodStart = outstandingStart,
+            PeriodEnd = penalty.PeriodEnd,
+            AmountKop = penalty.OutstandingAmountKop,
+            Status = PaymentStatus.Pending,
+            CreatedAt = now
+        };
+
+        if (!await rentals.TryAddPaymentAsync(payment, cancellationToken))
+        {
+            var latestDaily = await rentals.GetLatestPaymentAsync(id, cancellationToken);
+            return await ToViewAsync(rental, latestDaily, cancellationToken);
+        }
+
+        try
+        {
+            var session = await tbank.InitAsync(
+                BuildInitRequest(
+                    payment,
+                    methodType,
+                    $"Неустойка за просрочку возврата «{rental.Bike.Name}» по договору {contractNumber}.",
+                    recurrent: false,
+                    customerKey: null,
+                    operationInitiatorType: methodType == PaymentMethodType.Card ? "0" : null),
+                cancellationToken);
+
+            payment.ProviderTxId = session.PaymentId;
+            if (methodType == PaymentMethodType.Sbp)
+            {
+                await AttachSbpQrAsync(payment, cancellationToken);
+            }
+            else
+            {
+                payment.PaymentUrl = session.PaymentUrl;
+            }
+
+            await rentals.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            await RemoveUnstartedPaymentAsync(payment);
+            throw;
+        }
+
+        _logger.LogInformation(
+            "Created late-return penalty payment {PaymentId} for rental {RentalId}: days={OutstandingDays}, amountKop={AmountKop}, methodType={MethodType}.",
+            payment.Id,
+            rental.Id,
+            penalty.OutstandingDays,
+            payment.AmountKop,
+            methodType);
+
+        var latest = await rentals.GetLatestPaymentAsync(id, cancellationToken);
+        return await ToViewAsync(rental, latest, cancellationToken);
     }
 
     public async Task<RentalDealView?> ConfirmPaymentAsync(
@@ -768,6 +918,16 @@ public sealed class RentalDealService(
 
         if (status == "AUTHORIZED")
         {
+            if (payment.Kind == PaymentKind.Penalty)
+            {
+                // Penalty collection is separate from recurring payments, so no
+                // payment method is saved from a penalty authorization.
+                _logger.LogInformation(
+                    "T-Bank notification AUTHORIZED ignored for penalty payment {PaymentId}.",
+                    payment.Id);
+                return true;
+            }
+
             if (payment.Status == PaymentStatus.Pending ||
                 (payment.Status == PaymentStatus.Succeeded && !HasLinkedMethod(payment)))
             {
@@ -987,6 +1147,9 @@ public sealed class RentalDealService(
         // The rental stays active, the bike stays reserved and recurring payments are
         // paused (see TryProcessRenewalAsync) until the client signs the return act.
         await rentals.SaveChangesAsync(cancellationToken);
+        // The actual return date caps the penalty range, so a pending penalty
+        // payment created for a longer overdue period is now stale.
+        await ReconcilePenaltyPaymentsAsync(rental, cancellationToken);
 
         var payment = await rentals.GetLatestPaymentAsync(rental.Id, cancellationToken);
         return await ToViewAsync(rental, payment, cancellationToken);
@@ -1066,6 +1229,14 @@ public sealed class RentalDealService(
         if (payment is { Status: PaymentStatus.Pending })
         {
             payment.Status = PaymentStatus.Failed;
+        }
+
+        var allPayments = await rentals.GetPaymentsAsync(id, cancellationToken);
+        foreach (var pendingPenalty in allPayments.Where(item =>
+                     item.Kind == PaymentKind.Penalty &&
+                     item.Status == PaymentStatus.Pending))
+        {
+            pendingPenalty.Status = PaymentStatus.Failed;
         }
 
         await rentals.SaveChangesAsync(cancellationToken);
@@ -1381,6 +1552,19 @@ public sealed class RentalDealService(
         payment.Status = PaymentStatus.Succeeded;
         payment.PaidAt ??= clock.GetUtcNow();
 
+        if (payment.Kind == PaymentKind.Penalty)
+        {
+            // Paying a penalty neither renews the rental nor links a recurring
+            // payment method.
+            await rentals.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation(
+                "Penalty payment {PaymentId} marked succeeded (providerPaymentId={ProviderPaymentId}, amountKop={AmountKop}).",
+                payment.Id,
+                payment.ProviderTxId,
+                payment.AmountKop);
+            return;
+        }
+
         await AttachPaymentMethodAsync(payment, state, cancellationToken);
 
         if (payment.PeriodEnd is { } periodEnd)
@@ -1389,6 +1573,8 @@ public sealed class RentalDealService(
         }
 
         await rentals.SaveChangesAsync(cancellationToken);
+        // A paid/extended rental period may reduce or clear accrued penalty days.
+        await ReconcilePenaltyPaymentsAsync(rental, cancellationToken);
 
         _logger.LogInformation(
             "Payment {PaymentId} marked succeeded (providerPaymentId={ProviderPaymentId}, methodType={MethodType}, methodLinked={MethodLinked}, hasRebillId={HasRebillId}, hasAccountToken={HasAccountToken}).",
@@ -1495,6 +1681,11 @@ public sealed class RentalDealService(
         TBankPaymentState state,
         CancellationToken cancellationToken)
     {
+        if (payment.Kind == PaymentKind.Penalty)
+        {
+            // Penalty collection must never save or replace recurring methods.
+            return;
+        }
         _logger.LogInformation(
             "Linking payment method for payment {PaymentId}: methodType={MethodType}, hasRebillId={HasRebillId}, hasCardId={HasCardId}, hasPan={HasPan}, hasAccountToken={HasAccountToken}, hasRequestKey={HasRequestKey}.",
             payment.Id,
@@ -1666,7 +1857,8 @@ public sealed class RentalDealService(
         string accountToken,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(accountToken))
+        if (string.IsNullOrWhiteSpace(accountToken) ||
+            payment.Kind == PaymentKind.Penalty)
         {
             return;
         }
@@ -1845,8 +2037,352 @@ public sealed class RentalDealService(
 
         // A failed payment keeps the rental active and the bike reserved so the
         // customer can retry the same period with a fresh payment link. The
-        // administrator can still cancel the unpaid deal explicitly.
+        // administrator can still cancel the unpaid deal explicitly. A failed
+        // penalty payment likewise leaves the accrued penalty payable.
         await rentals.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task RefreshPendingPenaltyPaymentsAsync(
+        Rental rental,
+        CancellationToken cancellationToken)
+    {
+        var payments = await rentals.GetPaymentsAsync(rental.Id, cancellationToken);
+        var pending = payments
+            .Where(payment =>
+                payment.Kind == PaymentKind.Penalty &&
+                payment.Status == PaymentStatus.Pending &&
+                !string.IsNullOrWhiteSpace(payment.ProviderTxId))
+            .ToList();
+
+        foreach (var payment in pending)
+        {
+            await RefreshPaymentStateAsync(rental, payment, cancellationToken);
+        }
+    }
+
+    private async Task ReconcilePenaltyPaymentsAsync(
+        Rental rental,
+        CancellationToken cancellationToken)
+    {
+        var payments = await rentals.GetPaymentsAsync(rental.Id, cancellationToken);
+        var penalty = CalculatePenalty(rental, payments, GetBusinessToday());
+        var stale = payments
+            .Where(payment =>
+                payment.Kind == PaymentKind.Penalty &&
+                payment.Status == PaymentStatus.Pending)
+            .Where(payment =>
+                penalty is null ||
+                !penalty.IsFixed ||
+                penalty.OutstandingDays <= 0 ||
+                penalty.OutstandingStart is not { } outstandingStart ||
+                payment.PeriodStart != outstandingStart ||
+                payment.PeriodEnd != penalty.PeriodEnd ||
+                payment.AmountKop != penalty.OutstandingAmountKop)
+            .ToList();
+
+        if (stale.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var payment in stale)
+        {
+            payment.Status = PaymentStatus.Failed;
+        }
+
+        await rentals.SaveChangesAsync(cancellationToken);
+    }
+
+    private PenaltyCalculation? CalculatePenalty(
+        Rental rental,
+        IReadOnlyList<Payment> payments,
+        DateOnly today)
+    {
+        if (rental.Status == RentalStatus.Cancelled)
+        {
+            return null;
+        }
+
+        var succeededDaily = payments
+            .Where(payment =>
+                payment.Kind == PaymentKind.Daily &&
+                payment.Status == PaymentStatus.Succeeded &&
+                payment.PeriodStart is not null &&
+                payment.PeriodEnd is not null)
+            .OrderBy(payment => payment.PeriodStart)
+            .ThenBy(payment => payment.PeriodEnd)
+            .ThenBy(payment => payment.PaidAt ?? payment.CreatedAt)
+            .ToList();
+        if (succeededDaily.Count == 0)
+        {
+            return null;
+        }
+
+        var fixedIntervals = new List<PenaltyInterval>();
+        DateOnly? coveredUntil = null;
+        foreach (var payment in succeededDaily)
+        {
+            var periodStart = payment.PeriodStart!.Value;
+            var periodEnd = payment.PeriodEnd!.Value;
+            if (periodEnd < periodStart)
+            {
+                continue;
+            }
+
+            if (coveredUntil is null)
+            {
+                coveredUntil = periodEnd;
+                continue;
+            }
+
+            if (periodStart <= coveredUntil.Value)
+            {
+                if (periodEnd > coveredUntil.Value)
+                {
+                    coveredUntil = periodEnd;
+                }
+
+                continue;
+            }
+
+            var dueStart = coveredUntil.Value.AddDays(1);
+            var paidOn = payment.PaidAt is { } paidAt
+                ? DateOnly.FromDateTime(GetBusinessTime(paidAt).DateTime)
+                : DateOnly.FromDateTime(GetBusinessTime(payment.CreatedAt).DateTime);
+            var lateEnd = paidOn.AddDays(-1);
+            if (lateEnd >= dueStart)
+            {
+                fixedIntervals.Add(new PenaltyInterval(dueStart, lateEnd));
+            }
+
+            coveredUntil = periodEnd;
+        }
+
+        PenaltyInterval? openInterval = null;
+        if (coveredUntil is { } paidThrough)
+        {
+            var firstUnpaid = paidThrough.AddDays(1);
+            if (rental.Status == RentalStatus.Finished)
+            {
+                var returnAct = GetReturnAct(rental);
+                DateOnly returnDate;
+                if (returnAct?.ActualReturnDate is { } actualReturnDate)
+                {
+                    returnDate = actualReturnDate;
+                }
+                else if (rental.EndedAt is { } endedAt)
+                {
+                    returnDate = DateOnly.FromDateTime(GetBusinessTime(endedAt).DateTime);
+                }
+                else
+                {
+                    returnDate = today;
+                }
+
+                if (returnDate > today)
+                {
+                    returnDate = today;
+                }
+
+                if (returnDate >= firstUnpaid)
+                {
+                    fixedIntervals.Add(new PenaltyInterval(firstUnpaid, returnDate));
+                }
+            }
+            else if (rental.Status == RentalStatus.Active)
+            {
+                var returnAct = GetReturnAct(rental);
+                var end = returnAct?.ActualReturnDate ?? today;
+                if (end > today)
+                {
+                    end = today;
+                }
+
+                if (end >= firstUnpaid)
+                {
+                    openInterval = new PenaltyInterval(firstUnpaid, end);
+                }
+            }
+        }
+
+        var intervals = fixedIntervals.ToList();
+        if (openInterval is { } open)
+        {
+            intervals.Add(open);
+        }
+
+        var merged = MergeIntervals(intervals);
+        if (merged.Count == 0)
+        {
+            return null;
+        }
+
+        var accruedDays = merged.Sum(interval => interval.Days);
+        long succeededPenaltyAmount = 0;
+        Payment? latestSucceededPenalty = null;
+        foreach (var payment in payments.Where(payment =>
+                     payment.Kind == PaymentKind.Penalty &&
+                     payment.Status == PaymentStatus.Succeeded))
+        {
+            succeededPenaltyAmount += Math.Max(0, payment.AmountKop);
+            if (latestSucceededPenalty is null ||
+                (payment.PaidAt ?? payment.CreatedAt) >=
+                (latestSucceededPenalty.PaidAt ?? latestSucceededPenalty.CreatedAt))
+            {
+                latestSucceededPenalty = payment;
+            }
+        }
+
+        var paidDays = (int)Math.Min(
+            accruedDays,
+            succeededPenaltyAmount / LateReturnPenaltyPerDayKop);
+        var outstandingDays = Math.Max(0, accruedDays - paidDays);
+        DateOnly? outstandingStart = null;
+        if (outstandingDays > 0)
+        {
+            var skip = paidDays;
+            foreach (var interval in merged)
+            {
+                if (skip >= interval.Days)
+                {
+                    skip -= interval.Days;
+                    continue;
+                }
+
+                outstandingStart = interval.Start.AddDays(skip);
+                break;
+            }
+        }
+
+        return new PenaltyCalculation(
+            merged[0].Start,
+            merged[^1].End,
+            accruedDays,
+            paidDays,
+            outstandingDays,
+            outstandingStart,
+            checked(accruedDays * LateReturnPenaltyPerDayKop),
+            checked(paidDays * LateReturnPenaltyPerDayKop),
+            checked(outstandingDays * LateReturnPenaltyPerDayKop),
+            openInterval is null,
+            latestSucceededPenalty);
+    }
+
+    private static List<PenaltyInterval> MergeIntervals(
+        IEnumerable<PenaltyInterval> intervals)
+    {
+        var merged = new List<PenaltyInterval>();
+        foreach (var interval in intervals
+                     .Where(item => item.End >= item.Start)
+                     .OrderBy(item => item.Start)
+                     .ThenBy(item => item.End))
+        {
+            if (merged.Count == 0)
+            {
+                merged.Add(interval);
+                continue;
+            }
+
+            var last = merged[^1];
+            if (interval.Start <= last.End.AddDays(1))
+            {
+                if (interval.End > last.End)
+                {
+                    merged[^1] = new PenaltyInterval(last.Start, interval.End);
+                }
+            }
+            else
+            {
+                merged.Add(interval);
+            }
+        }
+
+        return merged;
+    }
+
+    private RentalPenaltyView? BuildPenaltyView(
+        Rental rental,
+        IReadOnlyList<Payment> payments,
+        DateOnly today)
+    {
+        var penalty = CalculatePenalty(rental, payments, today);
+        if (penalty is null)
+        {
+            return null;
+        }
+
+        Payment? relevant = null;
+        string status;
+        if (penalty.OutstandingDays > 0)
+        {
+            if (!penalty.IsFixed)
+            {
+                status = "accruing";
+            }
+            else
+            {
+                var matching = payments
+                    .Where(payment =>
+                        payment.Kind == PaymentKind.Penalty &&
+                        payment.PeriodStart == penalty.OutstandingStart &&
+                        payment.PeriodEnd == penalty.PeriodEnd &&
+                        payment.AmountKop == penalty.OutstandingAmountKop)
+                    .OrderByDescending(payment => payment.CreatedAt)
+                    .ToList();
+                var pending = matching.FirstOrDefault(payment =>
+                    payment.Status == PaymentStatus.Pending);
+                if (pending is not null)
+                {
+                    relevant = pending;
+                    status = "pending";
+                }
+                else
+                {
+                    var failed = matching.FirstOrDefault(payment =>
+                        payment.Status == PaymentStatus.Failed);
+                    if (failed is not null)
+                    {
+                        relevant = failed;
+                        status = "failed";
+                    }
+                    else
+                    {
+                        status = "none";
+                    }
+                }
+            }
+        }
+        else
+        {
+            relevant = penalty.LatestSucceededPayment;
+            status = "succeeded";
+        }
+
+        var paymentUrl = relevant is { Status: PaymentStatus.Pending }
+            ? relevant.PaymentUrl
+            : null;
+        var paymentMethod = (relevant?.MethodType ?? rental.PaymentMethodType)
+            .ToString()
+            .ToLowerInvariant();
+
+        return new RentalPenaltyView(
+            penalty.AccruedDays,
+            penalty.PaidDays,
+            penalty.OutstandingDays,
+            penalty.AccruedAmountKop,
+            penalty.PaidAmountKop,
+            penalty.OutstandingAmountKop,
+            penalty.PeriodStart,
+            penalty.PeriodEnd,
+            relevant?.Id,
+            status,
+            paymentMethod,
+            paymentUrl,
+            string.IsNullOrWhiteSpace(paymentUrl)
+                ? null
+                : qrCodes.CreatePngDataUrl(paymentUrl),
+            relevant?.PaidAt,
+            penalty.IsFixed);
     }
 
     private async Task<Payment?> TryProcessRenewalAsync(
@@ -2130,6 +2666,10 @@ public sealed class RentalDealService(
         }
 
         await rentals.SaveChangesAsync(cancellationToken);
+        if (state.Confirmed)
+        {
+            await ReconcilePenaltyPaymentsAsync(rental, cancellationToken);
+        }
     }
 
     private async Task MarkUnchargedRenewalFailedAsync(Payment payment)
@@ -2264,6 +2804,8 @@ public sealed class RentalDealService(
             .OrderBy(battery => battery.Brand, StringComparer.OrdinalIgnoreCase)
             .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var allPayments = await rentals.GetPaymentsAsync(rental.Id, cancellationToken);
+        var penalty = BuildPenaltyView(rental, allPayments, GetBusinessToday());
 
         return new RentalDealView(
             rental.Id,
@@ -2317,7 +2859,8 @@ public sealed class RentalDealService(
                     battery.ValueKop,
                     battery.LossPenaltyKop))
                 .ToList(),
-            batteries.Sum(battery => battery.DailyPriceKop));
+            batteries.Sum(battery => battery.DailyPriceKop),
+            penalty);
     }
 
     private static RentalAct? GetHandoverAct(Rental rental)
@@ -2389,4 +2932,22 @@ public sealed class RentalDealService(
                 .Where(part => !string.IsNullOrWhiteSpace(part)));
 
     private sealed record FrameworkContractReference(string Number, DateOnly Date);
+
+    private sealed record PenaltyInterval(DateOnly Start, DateOnly End)
+    {
+        public int Days => End.DayNumber - Start.DayNumber + 1;
+    }
+
+    private sealed record PenaltyCalculation(
+        DateOnly PeriodStart,
+        DateOnly PeriodEnd,
+        int AccruedDays,
+        int PaidDays,
+        int OutstandingDays,
+        DateOnly? OutstandingStart,
+        int AccruedAmountKop,
+        int PaidAmountKop,
+        int OutstandingAmountKop,
+        bool IsFixed,
+        Payment? LatestSucceededPayment);
 }

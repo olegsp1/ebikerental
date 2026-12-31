@@ -150,9 +150,20 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         CancellationToken cancellationToken = default)
         => db.Payments
             .Include(payment => payment.Method)
-            .Where(payment => payment.RentalId == rentalId)
+            .Where(payment =>
+                payment.RentalId == rentalId &&
+                payment.Kind == PaymentKind.Daily)
             .OrderByDescending(payment => payment.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Payment>> GetPaymentsAsync(
+        Guid rentalId,
+        CancellationToken cancellationToken = default)
+        => await db.Payments
+            .Include(payment => payment.Method)
+            .Where(payment => payment.RentalId == rentalId)
+            .OrderBy(payment => payment.CreatedAt)
+            .ToListAsync(cancellationToken);
 
     public Task<Payment?> GetPaymentForPeriodAsync(
         Guid rentalId,
@@ -162,6 +173,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(payment => payment.Method)
             .Where(payment =>
                 payment.RentalId == rentalId &&
+                payment.Kind == PaymentKind.Daily &&
                 payment.PeriodStart == periodStart)
             .OrderByDescending(payment => payment.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
@@ -173,6 +185,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(payment => payment.Method)
             .Where(payment =>
                 payment.RentalId == rentalId &&
+                payment.Kind == PaymentKind.Daily &&
                 payment.Status == PaymentStatus.Succeeded)
             .OrderByDescending(payment => payment.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
@@ -185,7 +198,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Where(payment =>
                 (payment.Status == PaymentStatus.Pending &&
                  payment.ProviderTxId != null) ||
-                (payment.Status == PaymentStatus.Succeeded &&
+                (payment.Kind == PaymentKind.Daily &&
+                 payment.Status == PaymentStatus.Succeeded &&
                  payment.MethodId == null &&
                  payment.Rental.Status == RentalStatus.Active))
             .OrderBy(payment => payment.CreatedAt)

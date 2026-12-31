@@ -44,7 +44,7 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 
         builder.HasIndex(x => new { x.RentalId, x.PeriodStart })
             .HasDatabaseName("idx_payments_rental");
-        builder.HasIndex(x => new { x.RentalId, x.PeriodStart })
+        builder.HasIndex(x => new { x.RentalId, x.Kind, x.PeriodStart })
             .HasDatabaseName("uq_payments_active_period")
             .HasFilter("status IN ('pending', 'succeeded') AND period_start IS NOT NULL")
             .IsUnique();
