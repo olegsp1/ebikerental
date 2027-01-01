@@ -17,6 +17,10 @@ public sealed class RentalConfiguration : IEntityTypeConfiguration<Rental>
         builder.Property(x => x.UserId).HasColumnName("user_id");
         builder.Property(x => x.BikeId).HasColumnName("bike_id");
         builder.Property(x => x.ContractDocumentId).HasColumnName("contract_document_id");
+        builder.Property(x => x.ParentFullName).HasColumnName("parent_full_name").HasMaxLength(255);
+        builder.Property(x => x.ParentPhone).HasColumnName("parent_phone").HasMaxLength(20);
+        builder.Property(x => x.ParentalConsentDocumentId).HasColumnName("parental_consent_document_id");
+        builder.Property(x => x.ParentalConsentValidUntil).HasColumnName("parental_consent_valid_until");
         builder.Property(x => x.DailyPriceKop).HasColumnName("daily_price_kop").IsRequired();
         builder.Property(x => x.DepositKop).HasColumnName("deposit_kop").IsRequired();
         builder.Property(x => x.PaymentMethodType)
@@ -58,6 +62,10 @@ public sealed class RentalConfiguration : IEntityTypeConfiguration<Rental>
         builder.HasOne(x => x.ContractDocument)
             .WithMany()
             .HasForeignKey(x => x.ContractDocumentId);
+        builder.HasOne(x => x.ParentalConsentDocument)
+            .WithMany()
+            .HasForeignKey(x => x.ParentalConsentDocumentId)
+            .IsRequired(false);
         builder.HasMany(x => x.Acts)
             .WithOne(x => x.Rental)
             .HasForeignKey(x => x.RentalId);

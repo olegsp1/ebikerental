@@ -27,6 +27,10 @@ export function AccountRentalsSection() {
               deal.paymentStatus === 'missing' ||
               deal.documentStatus === 'pending' ||
               deal.handoverDocumentStatus === 'pending' ||
+              deal.parentalConsentStatus === 'pending' ||
+              (deal.parentalConsentSigned &&
+                (deal.documentStatus === 'draft' ||
+                  deal.handoverDocumentStatus === 'draft')) ||
               deal.returnDocumentStatus === 'pending' ||
               (deal.paymentStatus === 'succeeded' && !deal.cardLinked))),
       )

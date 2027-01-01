@@ -16,6 +16,8 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
         "EBikeRental.Infrastructure.handover-act-template.html";
     internal const string ReturnTemplateResource =
         "EBikeRental.Infrastructure.return-act-template.html";
+    internal const string ParentalConsentTemplateResource =
+        "EBikeRental.Infrastructure.parental-consent-template.html";
 
     private static readonly Regex PlaceholderPattern = new(
         @"\{\{(?<token>[^{}]+)\}\}",
@@ -27,6 +29,8 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
         () => LoadTemplate(HandoverTemplateResource));
     private static readonly Lazy<string> ReturnTemplate = new(
         () => LoadTemplate(ReturnTemplateResource));
+    private static readonly Lazy<string> ParentalConsentTemplate = new(
+        () => LoadTemplate(ParentalConsentTemplateResource));
 
     public Task<byte[]> RenderFrameworkContractAsync(
         RentalDocumentData data,
@@ -50,6 +54,14 @@ public sealed class ContractDocumentGenerator : IContractDocumentGenerator
         => RenderAsync(
             ReturnTemplate,
             ContractTokenValues.BuildReturn(data),
+            cancellationToken);
+
+    public Task<byte[]> RenderParentalConsentAsync(
+        RentalDocumentData data,
+        CancellationToken cancellationToken = default)
+        => RenderAsync(
+            ParentalConsentTemplate,
+            ContractTokenValues.BuildParentalConsent(data),
             cancellationToken);
 
     internal static string BuildHtml(

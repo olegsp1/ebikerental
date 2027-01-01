@@ -10,13 +10,17 @@ public sealed record CreateSignableDocumentCommand(
     string ContentType,
     Stream Content,
     string? IpAddress,
-    string? UserAgent);
+    string? UserAgent,
+    string? SignerFullName = null,
+    string? SignerPhone = null);
 
 public sealed record CreateDraftSignableDocumentCommand(
     Guid UserId,
     DocumentKind Kind,
     string FileName,
-    byte[] Content);
+    byte[] Content,
+    string? SignerFullName = null,
+    string? SignerPhone = null);
 
 public sealed record SignableDocumentView(
     SignableDocument Document,
@@ -57,6 +61,10 @@ public static class DocumentKinds
             case "additionalagreement":
                 kind = DocumentKind.AdditionalAgreement;
                 return true;
+            case "parental_consent":
+            case "parentalconsent":
+                kind = DocumentKind.ParentalConsent;
+                return true;
             default:
                 kind = default;
                 return false;
@@ -69,6 +77,7 @@ public static class DocumentKinds
         DocumentKind.HandoverAct => "handover_act",
         DocumentKind.ReturnAct => "return_act",
         DocumentKind.AdditionalAgreement => "additional_agreement",
+        DocumentKind.ParentalConsent => "parental_consent",
         _ => "rental_contract"
     };
 
@@ -78,6 +87,7 @@ public static class DocumentKinds
         DocumentKind.HandoverAct => "Акт передачи",
         DocumentKind.ReturnAct => "Акт возврата",
         DocumentKind.AdditionalAgreement => "Доп. соглашение",
+        DocumentKind.ParentalConsent => "Согласие законного представителя",
         _ => kind.ToString()
     };
 }

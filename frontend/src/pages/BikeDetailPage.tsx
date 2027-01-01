@@ -259,7 +259,7 @@ export function BikeDetailPage() {
                   <input
                     type="number"
                     min="1"
-                    max="365"
+                    max="30"
                     value={requestDays}
                     disabled={requestMutation.isPending || requestSubmitted}
                     onChange={(event) => setRequestDays(event.target.value)}

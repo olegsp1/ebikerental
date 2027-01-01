@@ -431,6 +431,364 @@ public sealed class RentalDealServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_UnderageRental_StagesContractAndHandoverUntilConsentSigned()
+    {
+        var fixture = new Fixture();
+        fixture.User.BirthDate = new DateOnly(2010, 6, 1);
+
+        var result = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 14,
+                PaymentMethodType: PaymentMethodType.Card,
+                ParentFullName: "Петров Пётр Петрович",
+                ParentPhone: "8 999 111-22-33"),
+            "127.0.0.1",
+            "unit-test");
+
+        Assert.NotNull(result);
+        Assert.Equal("pending", result!.ParentalConsentStatus);
+        Assert.False(result.ParentalConsentSigned);
+        Assert.True(result.ParentalConsentRequired);
+        Assert.Equal(new DateOnly(2028, 6, 1), result.ParentalConsentValidUntil);
+        Assert.Equal("Петров Пётр Петрович", result.ParentFullName);
+        Assert.Equal("draft", result.DocumentStatus);
+        Assert.Equal("draft", result.HandoverDocumentStatus);
+        Assert.Equal("missing", result.PaymentStatus);
+        Assert.Equal(["framework", "handover", "consent"], fixture.ContractGenerator.Calls);
+        Assert.Equal(1, fixture.Documents.SubmitCalls);
+        Assert.Equal(0, fixture.TBank.InitCalls);
+        Assert.Empty(fixture.Rentals.Payments);
+
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        Assert.Equal("Петров Пётр Петрович", rental.ParentFullName);
+        Assert.Equal("+79991112233", rental.ParentPhone);
+        Assert.Equal(new DateOnly(2028, 6, 1), rental.ParentalConsentValidUntil);
+        var consent = Assert.Single(
+            fixture.Documents.Documents,
+            document => document.Kind == DocumentKind.ParentalConsent);
+        Assert.Equal(DocumentStatus.Pending, consent.Status);
+        Assert.Equal("Петров Пётр Петрович", consent.SignerFullName);
+        Assert.Equal("+79991112233", consent.SignerPhone);
+        Assert.Equal(consent.Id, rental.ParentalConsentDocumentId);
+        Assert.Equal(consent.Id, result.ParentalConsentDocumentId);
+        Assert.All(
+            fixture.Documents.Documents.Where(document =>
+                document.Kind != DocumentKind.ParentalConsent),
+            document => Assert.Equal(DocumentStatus.Draft, document.Status));
+
+        var data = fixture.ContractGenerator.LastData!;
+        Assert.NotNull(data.ParentalConsent);
+        Assert.StartsWith("СОГ-20261207-", data.ParentalConsent!.Number, StringComparison.Ordinal);
+        Assert.Equal(new DateOnly(2026, 12, 7), data.ParentalConsent.Date);
+        Assert.Equal("Петров Пётр Петрович", data.ParentalConsent.ParentFullName);
+        Assert.Equal("+79991112233", data.ParentalConsent.ParentPhone);
+        Assert.Equal(new DateOnly(2028, 6, 1), data.ParentalConsent.ValidUntil);
+
+        // The poller resolves the pending consent and submits the staged documents.
+        fixture.Documents.StatusAfterRefresh = DocumentStatus.Signed;
+        var refreshResult = await fixture.Service.RefreshPendingAsync();
+
+        Assert.Equal(1, refreshResult.Checked);
+        Assert.Equal(3, fixture.Documents.SubmitCalls);
+        fixture.Documents.StatusAfterRefresh = null;
+        var afterConsent = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(afterConsent);
+        Assert.True(afterConsent!.ParentalConsentSigned);
+        Assert.Equal("pending", afterConsent.DocumentStatus);
+        Assert.Equal("pending", afterConsent.HandoverDocumentStatus);
+        Assert.Equal("missing", afterConsent.PaymentStatus);
+        Assert.Empty(fixture.Rentals.Payments);
+        Assert.Equal(0, fixture.TBank.InitCalls);
+        Assert.Equal(
+            [
+                fixture.Documents.Documents.First(document =>
+                    document.Kind == DocumentKind.ParentalConsent).FileKey,
+                fixture.Documents.Documents.First(document =>
+                    document.Kind == DocumentKind.RentalContract).FileKey,
+                fixture.Documents.Documents.First(document =>
+                    document.Kind == DocumentKind.HandoverAct).FileKey
+            ],
+            fixture.Documents.SubmittedFileNames);
+
+        // Once the renter signs both documents, the initial payment is created.
+        rental.ContractDocument.Status = DocumentStatus.Signed;
+        var handover = Assert.Single(rental.Acts, act => act.ActType == ActType.Handover);
+        handover.Document!.Status = DocumentStatus.Signed;
+        var withPayment = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(withPayment);
+        Assert.Equal("pending", withPayment!.PaymentStatus);
+        Assert.Equal(1, fixture.TBank.InitCalls);
+        Assert.Single(fixture.Rentals.Payments);
+    }
+
+    [Fact]
+    public async Task CreateAsync_UnderageRental_ValidatesParentData()
+    {
+        var fixture = new Fixture();
+        fixture.User.BirthDate = new DateOnly(2010, 6, 1);
+
+        async Task<string> ExpectErrorAsync(string? name, string? phone)
+        {
+            var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+                fixture.Service.CreateAsync(
+                    new CreateRentalDealCommand(
+                        fixture.User.Id,
+                        fixture.Bike.Id,
+                        null,
+                        1,
+                        ParentFullName: name,
+                        ParentPhone: phone),
+                    null,
+                    null));
+            return exception.Code;
+        }
+
+        Assert.Equal("parent_full_name_required", await ExpectErrorAsync(null, "+79991112233"));
+        Assert.Equal("parent_full_name_required", await ExpectErrorAsync("   ", "+79991112233"));
+        Assert.Equal("invalid_parent_full_name", await ExpectErrorAsync("Иванов", "+79991112233"));
+        Assert.Equal(
+            "parent_full_name_too_long",
+            await ExpectErrorAsync(new string('А', 256), "+79991112233"));
+        Assert.Equal("invalid_parent_phone", await ExpectErrorAsync("Петров Пётр", null));
+        Assert.Equal("invalid_parent_phone", await ExpectErrorAsync("Петров Пётр", "12345"));
+
+        Assert.Empty(fixture.Rentals.Rentals);
+        Assert.Empty(fixture.Documents.Documents);
+        Assert.Empty(fixture.ContractGenerator.Calls);
+    }
+
+    [Fact]
+    public async Task CreateAsync_TreatsRenterAsAdultOnEighteenthBirthdayAndWithoutBirthDate()
+    {
+        var fixture = new Fixture();
+        fixture.User.BirthDate = new DateOnly(2008, 12, 7);
+
+        var adult = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(fixture.User.Id, fixture.Bike.Id, null, 1),
+            null,
+            null);
+
+        Assert.NotNull(adult);
+        Assert.False(adult!.ParentalConsentRequired);
+        Assert.Null(adult.ParentalConsentDocumentId);
+        Assert.Equal(["framework", "handover"], fixture.ContractGenerator.Calls);
+        Assert.Null(fixture.ContractGenerator.LastData!.ParentalConsent);
+        Assert.Equal(2, fixture.Documents.SubmitCalls);
+
+        var noBirthDateFixture = new Fixture();
+        var noBirthDate = await noBirthDateFixture.Service.CreateAsync(
+            new CreateRentalDealCommand(noBirthDateFixture.User.Id, noBirthDateFixture.Bike.Id, null, 1),
+            null,
+            null);
+
+        Assert.NotNull(noBirthDate);
+        Assert.False(noBirthDate!.ParentalConsentRequired);
+        Assert.Equal(["framework", "handover"], noBirthDateFixture.ContractGenerator.Calls);
+    }
+
+    [Fact]
+    public async Task CreateAsync_TreatsRenterAsMinorTheDayBeforeEighteenthBirthday()
+    {
+        var fixture = new Fixture();
+        fixture.User.BirthDate = new DateOnly(2008, 12, 8);
+
+        var exception = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.CreateAsync(
+                new CreateRentalDealCommand(fixture.User.Id, fixture.Bike.Id, null, 1),
+                null,
+                null));
+
+        Assert.Equal("parent_full_name_required", exception.Code);
+        Assert.Empty(fixture.Rentals.Rentals);
+    }
+
+    [Fact]
+    public async Task CreateAsync_UnderageRepeatRental_ReusesContractAndRequiresFreshConsent()
+    {
+        var fixture = new Fixture();
+        fixture.User.BirthDate = new DateOnly(2010, 6, 1);
+
+        var first = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 10),
+                Days: 7,
+                ParentFullName: "Петров Пётр",
+                ParentPhone: "+79991112233"),
+            null,
+            null);
+        Assert.NotNull(first);
+        var firstRental = Assert.Single(fixture.Rentals.Rentals);
+        var firstConsent = Assert.Single(
+            fixture.Documents.Documents,
+            document => document.Kind == DocumentKind.ParentalConsent);
+        firstConsent.Status = DocumentStatus.Signed;
+        firstConsent.SignedAt = Now;
+        firstRental.ContractDocument.Status = DocumentStatus.Signed;
+        firstRental.ContractDocument.SignedAt = Now;
+        var firstHandover = Assert.Single(firstRental.Acts, act => act.ActType == ActType.Handover);
+        firstHandover.Document!.Status = DocumentStatus.Signed;
+        firstHandover.Document.SignedAt = Now;
+        firstRental.Status = RentalStatus.Finished;
+        fixture.Bike.Status = BikeStatus.Available;
+        var firstContractNumber = fixture.ContractGenerator.LastData!.ContractNumber;
+        var firstContractDate = fixture.ContractGenerator.LastData!.ContractDate;
+        var submitCallsBefore = fixture.Documents.SubmitCalls;
+
+        fixture.Clock.UtcNow = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero);
+        var second = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                new DateOnly(2026, 12, 20),
+                Days: 3,
+                ParentFullName: "Сидоров Иван",
+                ParentPhone: "8 916 555-44-33"),
+            null,
+            null);
+
+        Assert.NotNull(second);
+        var secondRental = fixture.Rentals.Rentals[1];
+        Assert.Equal(firstRental.ContractDocumentId, secondRental.ContractDocumentId);
+        Assert.True(second!.DocumentSigned);
+        Assert.Equal("draft", second.HandoverDocumentStatus);
+        Assert.Equal("pending", second.ParentalConsentStatus);
+        Assert.False(second.ParentalConsentSigned);
+        Assert.True(second.ParentalConsentRequired);
+        Assert.NotEqual(firstConsent.Id, secondRental.ParentalConsentDocumentId);
+        Assert.Equal("Сидоров Иван", secondRental.ParentFullName);
+        Assert.Equal("+79165554433", secondRental.ParentPhone);
+        Assert.Equal(submitCallsBefore + 1, fixture.Documents.SubmitCalls);
+
+        var secondData = fixture.ContractGenerator.LastData!;
+        Assert.Equal(firstContractNumber, secondData.ContractNumber);
+        Assert.Equal(firstContractDate, secondData.ContractDate);
+        Assert.NotNull(secondData.ParentalConsent);
+        Assert.StartsWith(
+            "СОГ-20261220-",
+            secondData.ParentalConsent!.Number,
+            StringComparison.Ordinal);
+        Assert.Equal(new DateOnly(2026, 12, 20), secondData.ParentalConsent.Date);
+        Assert.Equal("Сидоров Иван", secondData.ParentalConsent.ParentFullName);
+        Assert.Equal("+79165554433", secondData.ParentalConsent.ParentPhone);
+        Assert.Equal(secondRental.ParentFullName, secondData.ParentalConsent.ParentFullName);
+
+        var secondConsent = Assert.Single(
+            fixture.Documents.Documents,
+            document => document.Id == secondRental.ParentalConsentDocumentId);
+        secondConsent.Status = DocumentStatus.Signed;
+        secondConsent.SignedAt = fixture.Clock.UtcNow;
+        var refreshed = await fixture.Service.RefreshAsync(secondRental.Id);
+
+        Assert.NotNull(refreshed);
+        Assert.True(refreshed!.ParentalConsentSigned);
+        Assert.Equal("signed", refreshed.DocumentStatus);
+        Assert.Equal("pending", refreshed.HandoverDocumentStatus);
+        Assert.Equal(submitCallsBefore + 2, fixture.Documents.SubmitCalls);
+        Assert.Equal("missing", refreshed.PaymentStatus);
+    }
+
+    [Theory]
+    [InlineData(DocumentStatus.Pending)]
+    [InlineData(DocumentStatus.Cancelled)]
+    [InlineData(DocumentStatus.Expired)]
+    public async Task ParentalConsentBlocking_BlocksPaymentRetryRenewalAndFinishUntilConsentSigned(
+        DocumentStatus consentStatus)
+    {
+        var fixture = new Fixture();
+        fixture.User.BirthDate = new DateOnly(2010, 6, 1);
+        var created = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                StartDate: null,
+                Days: 1,
+                PaymentMethodType: PaymentMethodType.Card,
+                ParentFullName: "Петров Пётр",
+                ParentPhone: "+79991112233"),
+            null,
+            null);
+        Assert.NotNull(created);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+        rental.ContractDocument.Status = DocumentStatus.Signed;
+        rental.ContractDocument.SignedAt = Now;
+        var handover = Assert.Single(rental.Acts, act => act.ActType == ActType.Handover);
+        handover.Document!.Status = DocumentStatus.Signed;
+        handover.Document.SignedAt = Now;
+        var consent = Assert.Single(
+            fixture.Documents.Documents,
+            document => document.Kind == DocumentKind.ParentalConsent);
+        consent.Status = consentStatus;
+        consent.SignedAt = null;
+
+        var refreshed = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(refreshed);
+        Assert.False(refreshed!.ParentalConsentSigned);
+        Assert.Equal("missing", refreshed.PaymentStatus);
+        Assert.Empty(fixture.Rentals.Payments);
+        Assert.Equal(0, fixture.TBank.InitCalls);
+
+        var retry = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.RetryPaymentAsync(rental.Id, fixture.User.Id));
+        Assert.Equal("parental_consent_required", retry.Code);
+        Assert.Equal(409, retry.StatusCode);
+
+        var finish = await Assert.ThrowsAsync<RentalDealException>(() =>
+            fixture.Service.FinishAsync(
+                new FinishRentalDealCommand(
+                    rental.Id,
+                    new DateOnly(2026, 12, 7),
+                    new TimeOnly(12, 0),
+                    "Без повреждений",
+                    "Нет"),
+                null,
+                null));
+        Assert.Equal("parental_consent_required", finish.Code);
+        Assert.Equal(409, finish.StatusCode);
+
+        rental.NextPaymentDue = new DateOnly(2026, 12, 7);
+        await fixture.Service.ProcessDueRenewalsAsync();
+        Assert.Equal(0, fixture.TBank.InitCalls);
+        Assert.Equal(0, fixture.TBank.ChargeCalls);
+        Assert.Empty(fixture.Rentals.Payments);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_AfterRenterTurns18_SubmitsStagedDocumentsWithoutConsent()
+    {
+        var fixture = new Fixture();
+        fixture.User.BirthDate = new DateOnly(2010, 6, 1);
+        var created = await fixture.Service.CreateAsync(
+            new CreateRentalDealCommand(
+                fixture.User.Id,
+                fixture.Bike.Id,
+                StartDate: new DateOnly(2026, 12, 7),
+                Days: 1,
+                ParentFullName: "Петров Пётр",
+                ParentPhone: "+79991112233"),
+            null,
+            null);
+        Assert.NotNull(created);
+        var rental = Assert.Single(fixture.Rentals.Rentals);
+
+        fixture.Clock.UtcNow = new DateTimeOffset(2028, 6, 1, 10, 0, 0, TimeSpan.Zero);
+        var refreshed = await fixture.Service.RefreshAsync(rental.Id);
+
+        Assert.NotNull(refreshed);
+        Assert.False(refreshed!.ParentalConsentRequired);
+        Assert.Equal("pending", refreshed.DocumentStatus);
+        Assert.Equal("pending", refreshed.HandoverDocumentStatus);
+        Assert.Equal(3, fixture.Documents.SubmitCalls);
+    }
+
+    [Fact]
     public async Task RefreshAsync_DoesNotCreatePaymentUntilBothPrimaryDocumentsSigned()
     {
         var fixture = new Fixture();
@@ -2950,11 +3308,25 @@ public sealed class RentalDealServiceTests
                 .ToList());
 
         public Task<IReadOnlyList<Guid>> GetRentalIdsWithPendingSigningAsync(
+            DateOnly today,
             int limit,
             CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<Guid>>(Rentals
                 .Where(rental =>
                     rental.ContractDocument.Status == DocumentStatus.Pending ||
+                    (rental.Status == RentalStatus.Active &&
+                     rental.ParentalConsentDocument != null &&
+                     rental.ParentalConsentDocument.Status == DocumentStatus.Pending) ||
+                    (rental.Status == RentalStatus.Active &&
+                     rental.ParentalConsentDocument != null &&
+                     (rental.ParentalConsentDocument.Status == DocumentStatus.Signed ||
+                      (rental.ParentalConsentValidUntil != null &&
+                       rental.ParentalConsentValidUntil <= today)) &&
+                     (rental.ContractDocument.Status == DocumentStatus.Draft ||
+                      rental.Acts.Any(act =>
+                          act.ActType == ActType.Handover &&
+                          act.Document != null &&
+                          act.Document.Status == DocumentStatus.Draft))) ||
                     rental.Acts.Any(act =>
                         act.Document != null &&
                         (act.Document.Status == DocumentStatus.Pending ||
@@ -2983,6 +3355,11 @@ public sealed class RentalDealServiceTests
                     rental.NextPaymentDue <= today &&
                     !rental.Acts.Any(act => act.ActType == ActType.Return) &&
                     rental.ContractDocument.Status == DocumentStatus.Signed &&
+                    (rental.ParentalConsentDocumentId == null ||
+                     (rental.ParentalConsentValidUntil != null &&
+                      rental.ParentalConsentValidUntil <= today) ||
+                     (rental.ParentalConsentDocument != null &&
+                      rental.ParentalConsentDocument.Status == DocumentStatus.Signed)) &&
                     rental.Acts.Any(act =>
                         act.ActType == ActType.Handover &&
                         act.Document != null &&
@@ -3026,6 +3403,7 @@ public sealed class RentalDealServiceTests
     {
         public List<SignableDocument> Documents { get; } = [];
         public List<string> CreatedFileNames { get; } = [];
+        public List<string> SubmittedFileNames { get; } = [];
         public byte[]? LastContent { get; private set; }
         public int SubmitCalls { get; private set; }
         public int RefreshCalls { get; private set; }
@@ -3056,6 +3434,8 @@ public sealed class RentalDealServiceTests
                 FileKey = command.FileName,
                 ContentHash = new string('a', 64),
                 Provider = "podpislon",
+                SignerFullName = command.SignerFullName,
+                SignerPhone = command.SignerPhone,
                 Status = DocumentStatus.Draft,
                 CreatedAt = Now
             };
@@ -3079,6 +3459,7 @@ public sealed class RentalDealServiceTests
         {
             SubmitCalls++;
             var document = Documents.First(item => item.Id == documentId);
+            SubmittedFileNames.Add(document.FileKey);
             document.Status = DocumentStatus.Pending;
             document.ExternalDocId = $"external-{SubmitCalls}";
             return Task.FromResult<SignableDocumentView?>(
@@ -3216,6 +3597,11 @@ public sealed class RentalDealServiceTests
             RentalDocumentData data,
             CancellationToken cancellationToken = default)
             => Render("return", data);
+
+        public Task<byte[]> RenderParentalConsentAsync(
+            RentalDocumentData data,
+            CancellationToken cancellationToken = default)
+            => Render("consent", data);
 
         private Task<byte[]> Render(string kind, RentalDocumentData data)
         {

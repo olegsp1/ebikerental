@@ -8,7 +8,8 @@ public sealed class DocumentSignature
     public Guid DocumentId { get; set; }
     public Guid UserId { get; set; }
     public string SignatureType { get; set; } = "pep";
-    public Guid PepAgreementAcceptanceId { get; set; }
+    public Guid? PepAgreementAcceptanceId { get; set; }
+    public string? SignerFullName { get; set; }
     public string PhoneAtSigning { get; set; } = string.Empty;
     public DateTimeOffset SignedAt { get; set; }
     public string OriginalHash { get; set; } = string.Empty;
@@ -22,5 +23,5 @@ public sealed class DocumentSignature
 
     public SignableDocument Document { get; set; } = null!;
     public User User { get; set; } = null!;
-    public UserAcceptance PepAgreementAcceptance { get; set; } = null!;
+    public UserAcceptance? PepAgreementAcceptance { get; set; }
 }

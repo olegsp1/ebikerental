@@ -3,6 +3,7 @@ export type DocumentKind =
   | 'handover_act'
   | 'return_act'
   | 'additional_agreement'
+  | 'parental_consent'
 
 export type SignableDocumentStatus =
   | 'draft'

@@ -42,6 +42,63 @@ public sealed class DocumentSigningServiceTests
     }
 
     [Fact]
+    public async Task CreateDraftAndSubmitAsync_WithExternalSigner_UsesSignerDataAndSkipsRenterAcceptance()
+    {
+        var user = CreateUser();
+        var repository = new FakeDocumentRepository();
+        repository.Users.Add(user);
+        var storage = new FakeDocumentStorage();
+        var podpislon = new FakePodpislonClient();
+        var service = new DocumentSigningService(repository, storage, podpislon, TimeProvider.System);
+
+        var draft = await service.CreateDraftAsync(new CreateDraftSignableDocumentCommand(
+            user.Id,
+            DocumentKind.ParentalConsent,
+            "consent.pdf",
+            [1, 2, 3],
+            "Петров Пётр Петрович",
+            "+79991112233"));
+
+        Assert.NotNull(draft);
+        Assert.Equal(DocumentStatus.Draft, draft!.Document.Status);
+        Assert.Equal("Петров Пётр Петрович", draft.Document.SignerFullName);
+        Assert.Equal("+79991112233", draft.Document.SignerPhone);
+        Assert.Empty(repository.Acceptances);
+
+        var submitted = await service.SubmitAsync(draft.Document.Id, "127.0.0.1", "unit-test");
+
+        Assert.NotNull(submitted);
+        Assert.Equal(DocumentStatus.Pending, submitted!.Document.Status);
+        Assert.NotNull(podpislon.LastRequest);
+        Assert.Equal("+79991112233", podpislon.LastRequest!.PhoneNumber);
+        Assert.Equal("Пётр", podpislon.LastRequest.FirstName);
+        Assert.Equal("Петров", podpislon.LastRequest.LastName);
+        Assert.Equal("Петрович", podpislon.LastRequest.MiddleName);
+        Assert.Empty(repository.Acceptances);
+        Assert.DoesNotContain(
+            repository.LegalDocuments,
+            document => document.DocType == LegalDocumentType.PepAgreement);
+
+        podpislon.State = new PodpislonDocumentState("123", "30", null, "{\"id\":123}");
+        podpislon.File = new PodpislonSignedFile("application/pdf", [9, 9, 9]);
+
+        var refreshed = await service.RefreshAsync(draft.Document.Id);
+
+        Assert.NotNull(refreshed);
+        Assert.Equal(DocumentStatus.Signed, refreshed!.Document.Status);
+        Assert.True(refreshed.HasSignature);
+        var signature = Assert.Single(repository.Signatures);
+        Assert.Null(signature.PepAgreementAcceptanceId);
+        Assert.Equal("Петров Пётр Петрович", signature.SignerFullName);
+        Assert.Equal("+79991112233", signature.PhoneAtSigning);
+        Assert.Equal(user.Id, signature.UserId);
+        Assert.DoesNotContain(
+            repository.LegalDocuments,
+            document => document.DocType == LegalDocumentType.PepAgreement);
+        Assert.Empty(repository.Acceptances);
+    }
+
+    [Fact]
     public async Task CreateAsync_ReturnsNullForUnknownUser()
     {
         var service = new DocumentSigningService(

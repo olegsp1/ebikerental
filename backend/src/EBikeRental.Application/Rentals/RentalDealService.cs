@@ -1,4 +1,5 @@
 using EBikeRental.Application.Abstractions;
+using EBikeRental.Application.Auth;
 using EBikeRental.Application.Documents;
 using EBikeRental.Application.Passports;
 using EBikeRental.Domain.Entities;
@@ -135,10 +136,22 @@ public sealed class RentalDealService(
                 $"Срок аренды должен быть от 1 до {MaxDays} дней.");
         }
 
+        var today = GetBusinessToday();
         var user = await rentals.GetUserAsync(command.UserId, cancellationToken);
         if (user is null || user.Status != UserStatus.Active)
         {
             return null;
+        }
+
+        var isUnderage = IsRenterUnderage(user, today);
+        string? parentFullName = null;
+        string? parentPhone = null;
+        DateOnly? consentValidUntil = null;
+        if (isUnderage)
+        {
+            parentFullName = ValidateParentFullName(command.ParentFullName);
+            parentPhone = NormalizeParentPhone(command.ParentPhone);
+            consentValidUntil = user.BirthDate!.Value.AddYears(18);
         }
 
         var passport = await passports.GetPassportDataAsync(user.Id, cancellationToken);
@@ -158,7 +171,6 @@ public sealed class RentalDealService(
                 409);
         }
 
-        var today = GetBusinessToday();
         var periodStart = command.StartDate is null || command.StartDate < today
             ? today
             : command.StartDate.Value;
@@ -201,6 +213,9 @@ public sealed class RentalDealService(
             Id = rentalId,
             UserId = user.Id,
             BikeId = bike.Id,
+            ParentFullName = parentFullName,
+            ParentPhone = parentPhone,
+            ParentalConsentValidUntil = consentValidUntil,
             DailyPriceKop = bike.DailyPriceKop,
             DepositKop = bike.DepositKop,
             PaymentMethodType = command.PaymentMethodType,
@@ -253,12 +268,46 @@ public sealed class RentalDealService(
         var handoverContent = await contractGenerator.RenderHandoverActAsync(
             documentData,
             cancellationToken);
+        var consentContent = isUnderage
+            ? await contractGenerator.RenderParentalConsentAsync(documentData, cancellationToken)
+            : null;
 
+        SignableDocumentView? consentDraft = null;
         SignableDocumentView? contractDraft = null;
         SignableDocumentView? handoverDraft = null;
 
         try
         {
+            if (isUnderage)
+            {
+                // For a minor the legal representative signs the parental consent
+                // first; the framework contract and handover act stay as local
+                // drafts until the consent is signed.
+                consentDraft = await documents.CreateDraftAsync(
+                    new CreateDraftSignableDocumentCommand(
+                        user.Id,
+                        DocumentKind.ParentalConsent,
+                        $"parental-consent-{BuildParentalConsentNumber(rental.Id, rental.StartedAt)}.pdf",
+                        consentContent!,
+                        parentFullName,
+                        parentPhone),
+                    cancellationToken);
+
+                if (consentDraft is null)
+                {
+                    return null;
+                }
+
+                var submittedConsent = await documents.SubmitAsync(
+                    consentDraft.Document.Id,
+                    ipAddress,
+                    userAgent,
+                    cancellationToken) ?? consentDraft;
+                consentDraft = submittedConsent;
+                rental.ParentalConsentDocumentId = submittedConsent.Document.Id;
+                rental.ParentalConsentDocument = submittedConsent.Document;
+            }
+
             SignableDocument contractDocument;
             if (previousContract is not null)
             {
@@ -278,15 +327,27 @@ public sealed class RentalDealService(
 
                 if (contractDraft is null)
                 {
+                    if (consentDraft is not null)
+                    {
+                        await CleanupUnsavedConsentAsync(consentDraft.Document, cancellationToken);
+                    }
+
                     return null;
                 }
 
-                var submittedContract = await documents.SubmitAsync(
-                    contractDraft.Document.Id,
-                    ipAddress,
-                    userAgent,
-                    cancellationToken) ?? contractDraft;
-                contractDocument = submittedContract.Document;
+                if (isUnderage)
+                {
+                    contractDocument = contractDraft.Document;
+                }
+                else
+                {
+                    var submittedContract = await documents.SubmitAsync(
+                        contractDraft.Document.Id,
+                        ipAddress,
+                        userAgent,
+                        cancellationToken) ?? contractDraft;
+                    contractDocument = submittedContract.Document;
+                }
             }
 
             handoverDraft = await documents.CreateDraftAsync(
@@ -304,14 +365,21 @@ public sealed class RentalDealService(
                     await documents.DeleteDraftAsync(contractDraft.Document.Id, cancellationToken);
                 }
 
+                if (consentDraft is not null)
+                {
+                    await CleanupUnsavedConsentAsync(consentDraft.Document, cancellationToken);
+                }
+
                 return null;
             }
 
-            var submittedHandover = await documents.SubmitAsync(
-                handoverDraft.Document.Id,
-                ipAddress,
-                userAgent,
-                cancellationToken) ?? handoverDraft;
+            var submittedHandover = isUnderage
+                ? handoverDraft
+                : await documents.SubmitAsync(
+                    handoverDraft.Document.Id,
+                    ipAddress,
+                    userAgent,
+                    cancellationToken) ?? handoverDraft;
 
             rental.ContractDocumentId = contractDocument.Id;
             rental.ContractDocument = contractDocument;
@@ -334,6 +402,11 @@ public sealed class RentalDealService(
         }
         catch
         {
+            if (consentDraft is not null)
+            {
+                await CleanupUnsavedConsentAsync(consentDraft.Document, cancellationToken);
+            }
+
             if (handoverDraft is not null)
             {
                 await documents.DeleteDraftAsync(handoverDraft.Document.Id, cancellationToken);
@@ -639,6 +712,8 @@ public sealed class RentalDealService(
                 "Повторить оплату можно только для активной аренды.",
                 409);
         }
+
+        EnsureParentalConsentAvailable(rental, GetBusinessToday());
 
         var failedPayment = await rentals.GetLatestPaymentAsync(id, cancellationToken);
         if (failedPayment is null || failedPayment.Status != PaymentStatus.Failed)
@@ -1034,6 +1109,8 @@ public sealed class RentalDealService(
                 409);
         }
 
+        EnsureParentalConsentAvailable(rental, GetBusinessToday());
+
         if (command.ActualReturnDate > GetBusinessToday())
         {
             throw new RentalDealException(
@@ -1226,6 +1303,16 @@ public sealed class RentalDealService(
             rental.EndedAt = clock.GetUtcNow();
             rental.NextPaymentDue = null;
             rental.Bike.Status = BikeStatus.Available;
+
+            if (rental.ParentalConsentDocument is { Status: DocumentStatus.Pending } consent &&
+                await documents.ExpirePendingAsync(
+                    consent.Id,
+                    "rental_cancelled",
+                    cancellationToken))
+            {
+                consent.Status = DocumentStatus.Expired;
+                consent.ExpiresAt ??= clock.GetUtcNow();
+            }
         }
 
         if (payment is { Status: PaymentStatus.Pending })
@@ -1252,7 +1339,9 @@ public sealed class RentalDealService(
         var paymentIds = await rentals.GetRentalsWithPendingPaymentsAsync(
             PendingBatchSize,
             cancellationToken);
+        var today = GetBusinessToday();
         var signingIds = await rentals.GetRentalIdsWithPendingSigningAsync(
+            today,
             PendingBatchSize,
             cancellationToken);
         var ids = paymentIds
@@ -1334,7 +1423,13 @@ public sealed class RentalDealService(
         Rental rental,
         CancellationToken cancellationToken)
     {
-        var allDocuments = new List<SignableDocument> { rental.ContractDocument };
+        var allDocuments = new List<SignableDocument>();
+        if (rental.ParentalConsentDocument is not null)
+        {
+            allDocuments.Add(rental.ParentalConsentDocument);
+        }
+
+        allDocuments.Add(rental.ContractDocument);
         allDocuments.AddRange(
             rental.Acts
                 .Where(act => act.Document is not null)
@@ -1351,6 +1446,45 @@ public sealed class RentalDealService(
             if (refreshed is not null)
             {
                 ApplyDocumentState(document, refreshed.Document);
+            }
+        }
+
+        // A minor's contract and handover act are staged as drafts at creation
+        // time and are sent to the renter only after the parental consent is signed
+        // (or the renter is no longer a minor, so consent is not required anymore).
+        var today = GetBusinessToday();
+        if (rental.ParentalConsentDocumentId is null ||
+            rental.Status != RentalStatus.Active ||
+            !IsParentalConsentSatisfied(rental, today))
+        {
+            return;
+        }
+
+        if (rental.ContractDocument.Status == DocumentStatus.Draft)
+        {
+            var submittedContract = await documents.SubmitAsync(
+                rental.ContractDocument.Id,
+                null,
+                null,
+                cancellationToken);
+            if (submittedContract is not null)
+            {
+                ApplyDocumentState(rental.ContractDocument, submittedContract.Document);
+            }
+        }
+
+        foreach (var act in rental.Acts.Where(act =>
+                     act.ActType == ActType.Handover &&
+                     act.Document is { Status: DocumentStatus.Draft }))
+        {
+            var submittedAct = await documents.SubmitAsync(
+                act.Document!.Id,
+                null,
+                null,
+                cancellationToken);
+            if (submittedAct is not null)
+            {
+                ApplyDocumentState(act.Document!, submittedAct.Document);
             }
         }
     }
@@ -1413,6 +1547,11 @@ public sealed class RentalDealService(
         Rental rental,
         CancellationToken cancellationToken)
     {
+        if (!IsParentalConsentSatisfied(rental, GetBusinessToday()))
+        {
+            return Task.FromResult(false);
+        }
+
         if (rental.ContractDocument?.Status != DocumentStatus.Signed)
         {
             return Task.FromResult(false);
@@ -2406,6 +2545,11 @@ public sealed class RentalDealService(
             return null;
         }
 
+        if (!IsParentalConsentSatisfied(rental, GetBusinessToday()))
+        {
+            return null;
+        }
+
         if (!await ArePrimaryDocumentsSignedAsync(rental, cancellationToken))
         {
             return null;
@@ -2725,6 +2869,19 @@ public sealed class RentalDealService(
                 battery.Type))
             .ToList();
 
+        ParentalConsentData? parentalConsent = null;
+        if (rental.ParentFullName is not null &&
+            rental.ParentPhone is not null &&
+            rental.ParentalConsentValidUntil is { } consentValidUntil)
+        {
+            parentalConsent = new ParentalConsentData(
+                BuildParentalConsentNumber(rental.Id, rental.StartedAt),
+                DateOnly.FromDateTime(GetBusinessTime(rental.StartedAt).DateTime),
+                rental.ParentFullName,
+                rental.ParentPhone,
+                consentValidUntil);
+        }
+
         return new RentalDocumentData(
             ContractNumber: frameworkContract.Number,
             HandoverActNumber: BuildHandoverActNumber(rentalDocumentNumber),
@@ -2772,7 +2929,8 @@ public sealed class RentalDealService(
                 options.SignatureKind,
                 options.RefundPeriod,
                 options.MaterialLiabilityYearKop),
-            Return: returnAct);
+            Return: returnAct,
+            ParentalConsent: parentalConsent);
     }
 
     private async Task<RentalDealView> ToViewAsync(
@@ -2809,7 +2967,10 @@ public sealed class RentalDealService(
             .ThenBy(battery => battery.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var allPayments = await rentals.GetPaymentsAsync(rental.Id, cancellationToken);
-        var penalty = BuildPenaltyView(rental, allPayments, GetBusinessToday());
+        var today = GetBusinessToday();
+        var penalty = BuildPenaltyView(rental, allPayments, today);
+        var consentDocument = rental.ParentalConsentDocument;
+        var consentRequired = IsParentalConsentRequired(rental, today);
 
         return new RentalDealView(
             rental.Id,
@@ -2846,6 +3007,12 @@ public sealed class RentalDealService(
             handoverDocument?.Id,
             handoverDocument?.Status.ToString().ToLowerInvariant(),
             handoverDocument?.Status == DocumentStatus.Signed,
+            consentDocument?.Id ?? rental.ParentalConsentDocumentId,
+            consentDocument?.Status.ToString().ToLowerInvariant(),
+            consentDocument?.Status == DocumentStatus.Signed,
+            consentRequired,
+            rental.ParentalConsentValidUntil,
+            rental.ParentFullName,
             returnDocument?.Id,
             returnDocument?.Status.ToString().ToLowerInvariant(),
             returnDocument?.Status == DocumentStatus.Signed,
@@ -2898,6 +3065,9 @@ public sealed class RentalDealService(
     private string BuildContractNumber(Guid rentalId, DateTimeOffset now)
         => $"ДП-{GetBusinessTime(now):yyyyMMdd}-{rentalId.ToString("N")[..8].ToUpperInvariant()}";
 
+    private string BuildParentalConsentNumber(Guid rentalId, DateTimeOffset now)
+        => $"СОГ-{GetBusinessTime(now):yyyyMMdd}-{rentalId.ToString("N")[..8].ToUpperInvariant()}";
+
     private FrameworkContractReference BuildFrameworkContractReference(Rental rental)
         => new(
             BuildContractNumber(rental.Id, rental.StartedAt),
@@ -2936,6 +3106,102 @@ public sealed class RentalDealService(
             " ",
             new[] { user.LastName, user.FirstName, user.MiddleName }
                 .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    private static bool IsRenterUnderage(User user, DateOnly today)
+        => user.BirthDate is { } birthDate && today < birthDate.AddYears(18);
+
+    private static bool IsParentalConsentRequired(Rental rental, DateOnly today)
+        => rental.ParentalConsentDocumentId is not null &&
+           (rental.ParentalConsentValidUntil is not { } validUntil || today < validUntil);
+
+    private static bool IsParentalConsentSatisfied(Rental rental, DateOnly today)
+    {
+        if (!IsParentalConsentRequired(rental, today))
+        {
+            return true;
+        }
+
+        return rental.ParentalConsentDocument is { Status: DocumentStatus.Signed };
+    }
+
+    private static void EnsureParentalConsentAvailable(Rental rental, DateOnly today)
+    {
+        if (IsParentalConsentSatisfied(rental, today))
+        {
+            return;
+        }
+
+        throw new RentalDealException(
+            "parental_consent_required",
+            "Для несовершеннолетнего арендатора требуется действующее согласие законного представителя.",
+            409);
+    }
+
+    private async Task CleanupUnsavedConsentAsync(
+        SignableDocument consent,
+        CancellationToken cancellationToken)
+    {
+        if (consent.Status == DocumentStatus.Draft)
+        {
+            await documents.DeleteDraftAsync(consent.Id, cancellationToken);
+            return;
+        }
+
+        if (consent.Status == DocumentStatus.Pending &&
+            await documents.ExpirePendingAsync(
+                consent.Id,
+                "rental_creation_failed",
+                cancellationToken))
+        {
+            consent.Status = DocumentStatus.Expired;
+            consent.ExpiresAt ??= clock.GetUtcNow();
+        }
+    }
+
+    private static string ValidateParentFullName(string? rawFullName)
+    {
+        var parts = (rawFullName ?? string.Empty)
+            .Split(
+                (char[]?)null,
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+        {
+            throw new RentalDealException(
+                "parent_full_name_required",
+                "Укажите ФИО законного представителя несовершеннолетнего арендатора.");
+        }
+
+        var fullName = string.Join(' ', parts);
+        if (fullName.Length > 255)
+        {
+            throw new RentalDealException(
+                "parent_full_name_too_long",
+                "ФИО законного представителя не должно превышать 255 символов.");
+        }
+
+        if (parts.Length < 2)
+        {
+            throw new RentalDealException(
+                "invalid_parent_full_name",
+                "Укажите фамилию и имя законного представителя.");
+        }
+
+        return fullName;
+    }
+
+    private static string NormalizeParentPhone(string? rawPhone)
+    {
+        try
+        {
+            return PhoneNumber.Normalize(rawPhone);
+        }
+        catch (AuthException)
+        {
+            throw new RentalDealException(
+                "invalid_parent_phone",
+                "Укажите корректный номер телефона законного представителя в формате +7XXXXXXXXXX.");
+        }
+    }
 
     private sealed record FrameworkContractReference(string Number, DateOnly Date);
 

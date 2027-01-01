@@ -87,6 +87,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.User)
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
+            .Include(rental => rental.ParentalConsentDocument)
             .Include(rental => rental.Batteries)
             .Include(rental => rental.Acts)
                 .ThenInclude(act => act.Document)
@@ -108,6 +109,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.User)
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
+            .Include(rental => rental.ParentalConsentDocument)
             .Include(rental => rental.Batteries)
             .Include(rental => rental.Acts)
                 .ThenInclude(act => act.Document)
@@ -122,6 +124,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .Include(rental => rental.User)
             .Include(rental => rental.Bike)
             .Include(rental => rental.ContractDocument)
+            .Include(rental => rental.ParentalConsentDocument)
             .Include(rental => rental.Batteries)
             .Include(rental => rental.Acts)
                 .ThenInclude(act => act.Document)
@@ -209,12 +212,26 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Guid>> GetRentalIdsWithPendingSigningAsync(
+        DateOnly today,
         int limit,
         CancellationToken cancellationToken = default)
         => await db.Rentals
             .AsNoTracking()
             .Where(rental =>
                 rental.ContractDocument.Status == DocumentStatus.Pending ||
+                (rental.Status == RentalStatus.Active &&
+                 rental.ParentalConsentDocument != null &&
+                 rental.ParentalConsentDocument.Status == DocumentStatus.Pending) ||
+                (rental.Status == RentalStatus.Active &&
+                 rental.ParentalConsentDocument != null &&
+                 (rental.ParentalConsentDocument.Status == DocumentStatus.Signed ||
+                  (rental.ParentalConsentValidUntil != null &&
+                   rental.ParentalConsentValidUntil <= today)) &&
+                 (rental.ContractDocument.Status == DocumentStatus.Draft ||
+                  rental.Acts.Any(act =>
+                      act.ActType == ActType.Handover &&
+                      act.Document != null &&
+                      act.Document.Status == DocumentStatus.Draft))) ||
                 rental.Acts.Any(act =>
                     act.Document != null &&
                     (act.Document.Status == DocumentStatus.Pending ||
@@ -244,6 +261,11 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
                 rental.NextPaymentDue <= today &&
                 !rental.Acts.Any(act => act.ActType == ActType.Return) &&
                 rental.ContractDocument.Status == DocumentStatus.Signed &&
+                (rental.ParentalConsentDocumentId == null ||
+                 (rental.ParentalConsentValidUntil != null &&
+                  rental.ParentalConsentValidUntil <= today) ||
+                 (rental.ParentalConsentDocument != null &&
+                  rental.ParentalConsentDocument.Status == DocumentStatus.Signed)) &&
                 rental.Acts.Any(act =>
                     act.ActType == ActType.Handover &&
                     act.Document != null &&

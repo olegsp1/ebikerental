@@ -8,7 +8,9 @@ public sealed record CreateRentalDealRequest(
     DateOnly? StartDate,
     int? Days,
     IReadOnlyList<Guid>? BatteryIds = null,
-    string? PaymentMethod = null);
+    string? PaymentMethod = null,
+    string? ParentFullName = null,
+    string? ParentPhone = null);
 
 public sealed record FinishRentalDealRequest(
     DateOnly ActualReturnDate,
@@ -81,6 +83,12 @@ public sealed record RentalDealResponse(
     Guid? HandoverDocumentId,
     string? HandoverDocumentStatus,
     bool HandoverDocumentSigned,
+    Guid? ParentalConsentDocumentId,
+    string? ParentalConsentStatus,
+    bool ParentalConsentSigned,
+    bool ParentalConsentRequired,
+    DateOnly? ParentalConsentValidUntil,
+    string? ParentFullName,
     Guid? ReturnDocumentId,
     string? ReturnDocumentStatus,
     bool ReturnDocumentSigned,
@@ -125,6 +133,12 @@ public sealed record RentalDealResponse(
         view.HandoverDocumentId,
         view.HandoverDocumentStatus,
         view.HandoverDocumentSigned,
+        view.ParentalConsentDocumentId,
+        view.ParentalConsentStatus,
+        view.ParentalConsentSigned,
+        view.ParentalConsentRequired,
+        view.ParentalConsentValidUntil,
+        view.ParentFullName,
         view.ReturnDocumentId,
         view.ReturnDocumentStatus,
         view.ReturnDocumentSigned,

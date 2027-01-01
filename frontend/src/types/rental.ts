@@ -81,6 +81,12 @@ export interface RentalDeal {
   handoverDocumentId: string | null
   handoverDocumentStatus: RentalDocumentStatus | null
   handoverDocumentSigned: boolean
+  parentalConsentDocumentId: string | null
+  parentalConsentStatus: RentalDocumentStatus | null
+  parentalConsentSigned: boolean
+  parentalConsentRequired: boolean
+  parentalConsentValidUntil: string | null
+  parentFullName: string | null
   returnDocumentId: string | null
   returnDocumentStatus: RentalDocumentStatus | null
   returnDocumentSigned: boolean
@@ -100,6 +106,8 @@ export interface CreateRentalDealPayload {
   days: number
   batteryIds: string[]
   paymentMethod: 'sbp' | 'card'
+  parentFullName?: string | null
+  parentPhone?: string | null
 }
 
 export interface FinishRentalDealPayload {

@@ -24,6 +24,8 @@ public sealed class SignableDocumentConfiguration : IEntityTypeConfiguration<Sig
         builder.Property(x => x.FileKey).HasColumnName("file_key").HasMaxLength(255).IsRequired();
         builder.Property(x => x.ContentHash).HasColumnName("content_hash").HasColumnType("char(64)").IsRequired();
         builder.Property(x => x.Provider).HasColumnName("provider").HasMaxLength(30).IsRequired();
+        builder.Property(x => x.SignerFullName).HasColumnName("signer_full_name").HasMaxLength(255);
+        builder.Property(x => x.SignerPhone).HasColumnName("signer_phone").HasMaxLength(20);
         builder.Property(x => x.ExternalDocId).HasColumnName("external_doc_id").HasMaxLength(100);
         builder.Property(x => x.Status)
             .HasColumnName("status")

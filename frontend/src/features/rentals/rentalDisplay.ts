@@ -76,6 +76,19 @@ export function documentStatusLabel(status: RentalDocumentStatus): string {
 }
 
 export function signingStatusLabel(deal: RentalDeal): string {
+  if (deal.parentalConsentRequired && !deal.parentalConsentSigned) {
+    if (deal.parentalConsentStatus === 'pending') {
+      return 'Ожидает подписания согласия законного представителя'
+    }
+    if (
+      deal.parentalConsentStatus === 'cancelled' ||
+      deal.parentalConsentStatus === 'expired'
+    ) {
+      return 'Согласие законного представителя отменено или истекло'
+    }
+    return 'Согласие законного представителя не отправлено'
+  }
+
   const statuses = [deal.documentStatus, deal.handoverDocumentStatus ?? 'missing']
   if (statuses.every((status) => status === 'signed')) {
     return 'Договор и акт подписаны'
@@ -104,6 +117,19 @@ export function signingStatusLabel(deal: RentalDeal): string {
 }
 
 export function signingStatusKey(deal: RentalDeal): string {
+  if (deal.parentalConsentRequired && !deal.parentalConsentSigned) {
+    if (deal.parentalConsentStatus === 'pending') {
+      return 'pending'
+    }
+    if (
+      deal.parentalConsentStatus === 'cancelled' ||
+      deal.parentalConsentStatus === 'expired'
+    ) {
+      return 'cancelled'
+    }
+    return 'draft'
+  }
+
   const statuses = [deal.documentStatus, deal.handoverDocumentStatus ?? 'missing']
   if (statuses.every((status) => status === 'signed')) {
     return 'signed'

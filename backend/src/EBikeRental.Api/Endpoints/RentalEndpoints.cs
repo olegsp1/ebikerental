@@ -51,7 +51,9 @@ public static class RentalEndpoints
                         request.StartDate,
                         request.Days ?? 1,
                         request.BatteryIds,
-                        paymentMethod),
+                        paymentMethod,
+                        request.ParentFullName,
+                        request.ParentPhone),
                     http.HttpContext.Connection.RemoteIpAddress?.ToString(),
                     http.Headers.UserAgent.ToString(),
                     cancellationToken);

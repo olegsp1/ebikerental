@@ -192,10 +192,12 @@ CREATE TABLE signable_documents (                            -- конкретн
     template_id     uuid NOT NULL REFERENCES legal_documents(id),
     kind            varchar(30) NOT NULL
                     CHECK (kind IN ('rental_contract','handover_act','return_act',
-                                    'additional_agreement')),
+                                    'additional_agreement','parental_consent')),
     file_key        varchar(255) NOT NULL,                    -- исходный PDF в вашем хранилище
     content_hash    char(64) NOT NULL,                        -- SHA-256 исходного PDF
     provider        varchar(30) NOT NULL DEFAULT 'podpislon', -- сервис подписания
+    signer_full_name varchar(255),                            -- законный представитель, если подписывает не владелец
+    signer_phone    varchar(20),
     external_doc_id varchar(100),                             -- ID документа в сервисе
     status          varchar(20) NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('draft','pending','signed','expired','cancelled')),
@@ -212,7 +214,8 @@ CREATE TABLE document_signatures (
     document_id             uuid NOT NULL UNIQUE REFERENCES signable_documents(id), -- одна подпись клиента
     user_id                 uuid NOT NULL REFERENCES users(id),
     signature_type          varchar(10) NOT NULL DEFAULT 'pep' CHECK (signature_type = 'pep'),
-    pep_agreement_acceptance_id uuid NOT NULL REFERENCES user_acceptances(id), -- соглашение о ПЭП
+    pep_agreement_acceptance_id uuid REFERENCES user_acceptances(id), -- соглашение о ПЭП (NULL для внешнего подписанта)
+    signer_full_name        varchar(255),                     -- ФИО подписанта, если подписывает не владелец документа
     phone_at_signing        varchar(20) NOT NULL,             -- номер, на который пришёл код
     signed_at               timestamptz NOT NULL,             -- время подписи по данным сервиса
     original_hash           char(64) NOT NULL,                -- SHA-256 файла, отправленного на подпись
@@ -242,6 +245,10 @@ CREATE TABLE rentals (
     user_id                 uuid NOT NULL REFERENCES users(id),
     bike_id                 uuid NOT NULL REFERENCES bikes(id),
     contract_document_id    uuid NOT NULL REFERENCES signable_documents(id),
+    parent_full_name        varchar(255),                     -- законный представитель (арендатор младше 18 лет)
+    parent_phone            varchar(20),
+    parental_consent_document_id uuid REFERENCES signable_documents(id),
+    parental_consent_valid_until date,
     daily_price_kop         int NOT NULL,                     -- цена за сутки, зафиксированная в договоре
     deposit_kop             int NOT NULL DEFAULT 0,
     payment_method_type     varchar(20) NOT NULL DEFAULT 'sbp'

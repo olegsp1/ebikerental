@@ -5,5 +5,6 @@ public enum DocumentKind
     RentalContract,
     HandoverAct,
     ReturnAct,
-    AdditionalAgreement
+    AdditionalAgreement,
+    ParentalConsent
 }

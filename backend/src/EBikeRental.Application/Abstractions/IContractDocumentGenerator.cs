@@ -24,4 +24,11 @@ public interface IContractDocumentGenerator
     Task<byte[]> RenderReturnActAsync(
         RentalDocumentData data,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Renders the legal representative's parental consent and converts it to PDF.
+    /// </summary>
+    Task<byte[]> RenderParentalConsentAsync(
+        RentalDocumentData data,
+        CancellationToken cancellationToken = default);
 }

@@ -83,7 +83,13 @@ public sealed class ContractRenderSmoke
                 new DateOnly(2026, 12, 12),
                 new TimeOnly(14, 30),
                 "Без видимых повреждений, комплектация полная",
-                "Нет"));
+                "Нет"),
+            ParentalConsent: new ParentalConsentData(
+                "СОГ-20261207-AB12CD34",
+                new DateOnly(2026, 12, 7),
+                "Петров Пётр Петрович",
+                "+7 999 111-22-33",
+                new DateOnly(2028, 6, 1)));
 
         var tempDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -105,6 +111,13 @@ public sealed class ContractRenderSmoke
         Assert.True(returnAct.Length > 50_000);
         Assert.True(CountPages(returnAct) >= 1);
         File.WriteAllBytes(Path.Combine(tempDir, "return-act-sample.pdf"), returnAct);
+
+        var parentalConsent = await generator.RenderParentalConsentAsync(data);
+        Assert.True(parentalConsent.Length > 50_000);
+        Assert.True(CountPages(parentalConsent) >= 1);
+        File.WriteAllBytes(
+            Path.Combine(tempDir, "parental-consent-sample.pdf"),
+            parentalConsent);
     }
 
     private static void AssertPages(byte[] pdf, int expectedPages)

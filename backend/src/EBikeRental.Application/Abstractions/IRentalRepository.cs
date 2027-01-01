@@ -81,6 +81,7 @@ public interface IRentalRepository
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Guid>> GetRentalIdsWithPendingSigningAsync(
+        DateOnly today,
         int limit,
         CancellationToken cancellationToken = default);
 

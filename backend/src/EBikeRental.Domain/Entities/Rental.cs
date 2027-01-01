@@ -8,6 +8,10 @@ public sealed class Rental
     public Guid UserId { get; set; }
     public Guid BikeId { get; set; }
     public Guid ContractDocumentId { get; set; }
+    public string? ParentFullName { get; set; }
+    public string? ParentPhone { get; set; }
+    public Guid? ParentalConsentDocumentId { get; set; }
+    public DateOnly? ParentalConsentValidUntil { get; set; }
     public int DailyPriceKop { get; set; }
     public int DepositKop { get; set; }
     public PaymentMethodType PaymentMethodType { get; set; } = PaymentMethodType.Sbp;
@@ -22,6 +26,7 @@ public sealed class Rental
     public User User { get; set; } = null!;
     public Bike Bike { get; set; } = null!;
     public SignableDocument ContractDocument { get; set; } = null!;
+    public SignableDocument? ParentalConsentDocument { get; set; }
     public ICollection<RentalBattery> Batteries { get; } = [];
     public ICollection<RentalAct> Acts { get; } = [];
 }

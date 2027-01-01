@@ -11,6 +11,7 @@ const kindOptions: Array<{ value: DocumentKind; label: string }> = [
   { value: 'handover_act', label: 'Акт передачи' },
   { value: 'return_act', label: 'Акт возврата' },
   { value: 'additional_agreement', label: 'Дополнительное соглашение' },
+  { value: 'parental_consent', label: 'Согласие законного представителя' },
 ]
 
 export function AdminDocumentsSection() {

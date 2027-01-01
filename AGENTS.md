@@ -81,6 +81,11 @@
 - Apply the battery number/type migration (adds `number` and `type` to `batteries` and
   `rental_batteries`) to an existing DB:
   `Get-Content -Raw db/migrations/20270101_add_battery_number_and_type.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the parental-consent migration (adds signer fields to `signable_documents`/
+  `document_signatures`, makes `document_signatures.pep_agreement_acceptance_id`
+  nullable, adds parental-consent link columns to `rentals` and the
+  `parental_consent` document kind) to an existing DB:
+  `Get-Content -Raw db/migrations/20270101_add_parental_consent.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -231,6 +236,28 @@
   `IDocumentSigningService.GetLatestSignedDocumentAsync` and `IDocumentRepository`),
   the new rental reuses that document (`rentals.contract_document_id`) and only a fresh
   handover act is created and sent for signing.
+  Under-18 rentals: `CreateRentalDealCommand`/`CreateRentalDealRequest` accept optional
+  `parentFullName` and `parentPhone` (normalized via `PhoneNumber.Normalize`). The renter
+  is under 18 when `users.birth_date` is present and the business today is before their
+  18th birthday (missing birth date is treated as an adult). For a minor the admin must
+  provide the legal representative's full name (at least two parts, max 255 chars) and
+  valid phone (`parent_full_name_required`/`invalid_parent_full_name`/
+  `parent_full_name_too_long`/`invalid_parent_phone`); the service renders
+  `Documents/parental-consent-template.html` (`RenderParentalConsentAsync`, consent
+  number `СОГ-yyyyMMdd-xxxxxxxx`, valid until the renter's 18th birthday) with the
+  parent as external signer (`signable_documents.signer_full_name`/`signer_phone`,
+  `document_signatures.signer_full_name`/`phone_at_signing`, nullable
+  `pep_agreement_acceptance_id`, no renter PEP acceptance). Only the consent is
+  submitted first; the framework contract and handover act stay `draft` until the
+  consent is signed (or the renter turns 18). Refresh/poller submits the staged drafts
+  after the consent is signed and reuses an already signed framework contract for a
+  repeat rental while still creating a fresh consent linked to that contract number/date.
+  While the required consent is unsigned/expired/cancelled, initial payment, retry,
+  renewal, and finish/return-act creation are blocked (`409 parental_consent_required`),
+  and `RentalDealView` exposes `parentalConsentDocumentId`, `parentalConsentStatus`,
+  `parentalConsentSigned`, `parentalConsentRequired`, `parentalConsentValidUntil`, and
+  `parentFullName` (never the parent phone). Cancelling an active rental expires a
+  pending consent; a consent is no longer required on/after the 18th birthday.
   `POST /api/admin/rental-deals` accepts an optional `paymentMethod` (`sbp` default or
   `card`), stored in `rentals.payment_method_type` and returned as `paymentMethod` in
   `RentalDealView`.
@@ -370,7 +397,12 @@
   line in the SVG/HTML layout. Bike/battery values and loss penalties still come from
   `bikes.value_kop`, `bikes.charger_value_kop`, `bikes.loss_penalty_kop` and
   `rental_batteries.loss_penalty_kop`; only `Rentals:MaterialLiabilityYearKop` stays
-  global. Keep money in kopecks until the display layer. Rental calendar dates
+  global. `Documents/parental-consent-template.html` is rendered with
+  `ContractTokenValues.BuildParentalConsent` tokens (`НОМЕР_СОГЛАСИЯ`, `ДАТА_СОГЛАСИЯ`,
+  `РОДИТЕЛЬ_ФИО`, `РОДИТЕЛЬ_ТЕЛЕФОН`, `АРЕНДАТОР_ФИО`, `АРЕНДАТОР_ДАТА_РОЖДЕНИЯ`,
+  `НОМЕР_ДОГОВОРА`, `ДАТА_ДОГОВОРА`, `СОГЛАСИЕ_ДЕЙСТВУЕТ_ДО`); the parent is the
+  external signer and the template has no parent email token. Keep money in kopecks
+  until the display layer. Rental calendar dates
   (`start_date`, contract date, renewal/return date checks) use the business timezone
   offset from `Rentals:TimeZoneOffsetMinutes` (default `180`, Moscow time), not the UTC
   date, so late-evening admin actions do not shift to the previous day. The production
@@ -464,7 +496,13 @@
   framework/handover/return document buttons and a «Закончить аренду» form that posts actual return date/time, condition
   and damage description to `POST /api/admin/rental-deals/{id}/finish`. While the return
   act awaits signing, the deal remains `active`, the UI labels autocontinuation as
-  paused, and the finish button is hidden until the act is signed or expires.
+  paused, and the finish button is hidden until the act is signed or expires. When the
+  selected client is under 18, the admin rental form requires the legal representative's
+  full name and phone (`parentFullName`/`parentPhone`), shows the consent status plus an
+  «Открыть согласие» button, polls while `parentalConsentStatus` is `pending` or the
+  staged contract/handover drafts await submission, and disables payment retry/finish
+  until `parentalConsentSigned` (or consent is no longer required). The parent phone is
+  never shown in the UI or API responses.
 
 ## Database invariants worth remembering
 
@@ -484,7 +522,7 @@
   (uploaded photos get the next value). The actual files are outside PostgreSQL and are
   not covered by DB backups.
 - `bike_requests` stores one row per `(user_id, bike_id)` with the requested rental
-  duration `days` (1..365) and `created_at`; rows cascade-delete with their bike, and a
+  duration `days` (1..30) and `created_at`; rows cascade-delete with their bike, and a
   customer can submit only one request per bike. The admin «Оформить» action opens
   `/admin/rentals` prefilled from the request.
 - `batteries` stores `brand`, `name`, `number` (inventory/serial number), `type`
@@ -508,6 +546,12 @@
   `rentals.start_date` is the first period start and `rentals.term_days` (1..365) is the
   renewal term; `rentals.next_payment_due` is the start of the next unpaid period and is
   NULL until the initial payment succeeds (or after finish/cancel).
+  `rentals.parent_full_name`/`parent_phone` store the legal representative supplied for
+  an under-18 renter; `rentals.parental_consent_document_id` links the consent document
+  (`signable_documents.kind='parental_consent'`) and
+  `rentals.parental_consent_valid_until` is the renter's 18th birthday. The parent is
+  stored on the document as `signer_full_name`/`signer_phone`; the parent phone is never
+  returned by the API or logged.
 - `rental_acts` has one row per `(rental_id, act_type)` (`handover`, `return`); the return
   row stores `actual_return_date`, `actual_return_time`, `return_condition`,
   `damage_description` and the `document_id` of the generated return act. An unsigned
@@ -536,6 +580,10 @@
   bike stays `rented` and the rental stays `active`.
 - `signable_documents.file_key`/`content_hash` become immutable after `draft`;
   `document_signatures` and `signing_events` are append-only triggers.
+  `document_signatures.pep_agreement_acceptance_id` is nullable for external signers
+  (the parent); `document_signatures.signer_full_name` and
+  `signable_documents.signer_full_name` store the external signer while
+  `document_signatures.user_id` still points to the renter owner.
 - `admin_accounts.login` is stored lowercase and unique; `password_hash` is PBKDF2.
   `phone_call_verifications` stores the provider check id, the numbers issued for the
   call, expiry, confirmation and consumption times. It replaced `phone_login_codes`.

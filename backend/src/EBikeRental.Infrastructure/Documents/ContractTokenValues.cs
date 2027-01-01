@@ -153,6 +153,29 @@ internal static class ContractTokenValues
         };
     }
 
+    public static IReadOnlyDictionary<string, string> BuildParentalConsent(
+        RentalDocumentData data)
+    {
+        var consent = data.ParentalConsent
+            ?? throw new InvalidOperationException(
+                "Parental consent data is required to render the consent document.");
+
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["НОМЕР_СОГЛАСИЯ"] = consent.Number,
+            ["ДАТА_СОГЛАСИЯ"] = FormatDate(consent.Date),
+            ["РОДИТЕЛЬ_ФИО"] = consent.ParentFullName,
+            ["РОДИТЕЛЬ_ТЕЛЕФОН"] = consent.ParentPhone,
+            ["АРЕНДАТОР_ФИО"] = data.CustomerFullName,
+            ["АРЕНДАТОР_ДАТА_РОЖДЕНИЯ"] = data.CustomerBirthDate is { } birthDate
+                ? FormatDate(birthDate)
+                : "—",
+            ["НОМЕР_ДОГОВОРА"] = data.ContractNumber,
+            ["ДАТА_ДОГОВОРА"] = FormatDate(data.ContractDate),
+            ["СОГЛАСИЕ_ДЕЙСТВУЕТ_ДО"] = FormatDate(consent.ValidUntil)
+        };
+    }
+
     public static string FormatDate(DateOnly date)
         => date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
 

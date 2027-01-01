@@ -3,6 +3,7 @@ import { formatRubles } from '../bikes/bikeDisplay'
 import { formatBatteryLabel } from '../batteries/batteryDisplay'
 import { useShopInfo } from '../shop/useShopInfo'
 import {
+  documentStatusLabel,
   formatDateOnly,
   formatDateTime,
   isReturnActPending,
@@ -63,14 +64,19 @@ export function RentalPaymentPanel({
 }: RentalPaymentPanelProps) {
   const [recurringConsent, setRecurringConsent] = useState(false)
   const { data: shop } = useShopInfo()
+  const consentSatisfied =
+    !deal.parentalConsentRequired || deal.parentalConsentSigned
   const showPaymentLink =
     deal.paymentStatus === 'pending' && Boolean(deal.paymentUrl)
   const showRecurringConsent = requireRecurringConsent && showPaymentLink
   const paymentLinkAvailable =
-    showPaymentLink && (!requireRecurringConsent || recurringConsent)
+    showPaymentLink &&
+    consentSatisfied &&
+    (!requireRecurringConsent || recurringConsent)
   const canRetryPayment =
     deal.paymentStatus === 'failed' &&
     deal.status === 'active' &&
+    consentSatisfied &&
     Boolean(onRetryPayment)
   const upcomingChargeDate = nextChargeDate(deal)
   const isSbp = deal.paymentMethod === 'sbp'
@@ -102,6 +108,34 @@ export function RentalPaymentPanel({
           Текущий период оплаты: {formatDateOnly(deal.periodStart)} —{' '}
           {formatDateOnly(deal.periodEnd)}
         </p>
+        {(deal.parentalConsentRequired || deal.parentalConsentStatus) && (
+          <p>
+            Согласие законного представителя:{' '}
+            {deal.parentalConsentStatus ? (
+              <span className={statusBadgeClass(deal.parentalConsentStatus)}>
+                {documentStatusLabel(deal.parentalConsentStatus)}
+              </span>
+            ) : (
+              <span className="muted">—</span>
+            )}
+            {deal.parentFullName && (
+              <span className="muted"> · {deal.parentFullName}</span>
+            )}
+            {deal.parentalConsentValidUntil && (
+              <span className="muted">
+                {' '}
+                · действует до {formatDateOnly(deal.parentalConsentValidUntil)}
+              </span>
+            )}
+          </p>
+        )}
+        {deal.parentalConsentRequired && !deal.parentalConsentSigned && (
+          <p className="muted">
+            {deal.parentalConsentStatus === 'pending'
+              ? 'Ожидает подписания согласия законным представителем. Отправка договора, актов и оплата начнутся после его подписания.'
+              : 'Без действующего согласия законного представителя отправка договора, актов, оплата и продление заблокированы.'}
+          </p>
+        )}
         <p>
           Подписание:{' '}
           <span className={statusBadgeClass(signingStatusKey(deal))}>

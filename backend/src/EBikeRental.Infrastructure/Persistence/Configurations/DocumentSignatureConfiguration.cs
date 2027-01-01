@@ -16,6 +16,7 @@ public sealed class DocumentSignatureConfiguration : IEntityTypeConfiguration<Do
         builder.Property(x => x.UserId).HasColumnName("user_id");
         builder.Property(x => x.SignatureType).HasColumnName("signature_type").HasMaxLength(10).IsRequired();
         builder.Property(x => x.PepAgreementAcceptanceId).HasColumnName("pep_agreement_acceptance_id");
+        builder.Property(x => x.SignerFullName).HasColumnName("signer_full_name").HasMaxLength(255);
         builder.Property(x => x.PhoneAtSigning).HasColumnName("phone_at_signing").HasMaxLength(20).IsRequired();
         builder.Property(x => x.SignedAt).HasColumnName("signed_at").IsRequired();
         builder.Property(x => x.OriginalHash).HasColumnName("original_hash").HasColumnType("char(64)").IsRequired();
@@ -36,6 +37,7 @@ public sealed class DocumentSignatureConfiguration : IEntityTypeConfiguration<Do
             .HasForeignKey(x => x.UserId);
         builder.HasOne(x => x.PepAgreementAcceptance)
             .WithMany()
-            .HasForeignKey(x => x.PepAgreementAcceptanceId);
+            .HasForeignKey(x => x.PepAgreementAcceptanceId)
+            .IsRequired(false);
     }
 }

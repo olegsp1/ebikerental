@@ -15,7 +15,9 @@ public sealed record CreateRentalDealCommand(
     DateOnly? StartDate,
     int Days,
     IReadOnlyList<Guid>? BatteryIds = null,
-    PaymentMethodType PaymentMethodType = PaymentMethodType.Sbp);
+    PaymentMethodType PaymentMethodType = PaymentMethodType.Sbp,
+    string? ParentFullName = null,
+    string? ParentPhone = null);
 
 public sealed record FinishRentalDealCommand(
     Guid RentalId,
@@ -85,6 +87,12 @@ public sealed record RentalDealView(
     Guid? HandoverDocumentId,
     string? HandoverDocumentStatus,
     bool HandoverDocumentSigned,
+    Guid? ParentalConsentDocumentId,
+    string? ParentalConsentStatus,
+    bool ParentalConsentSigned,
+    bool ParentalConsentRequired,
+    DateOnly? ParentalConsentValidUntil,
+    string? ParentFullName,
     Guid? ReturnDocumentId,
     string? ReturnDocumentStatus,
     bool ReturnDocumentSigned,

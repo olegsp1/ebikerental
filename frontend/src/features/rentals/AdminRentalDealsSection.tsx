@@ -13,6 +13,7 @@ import { RentalPaymentPanel } from './RentalPaymentPanel'
 import {
   currentTimeValue,
   dealStatusLabel,
+  documentStatusLabel,
   formatDateOnly,
   formatTimeOnly,
   isReturnActPending,
@@ -47,6 +48,30 @@ function parsePrefillDays(value: string | null) {
     : '1'
 }
 
+function isUnderage(birthDate: string | null | undefined): boolean {
+  if (!birthDate) {
+    return false
+  }
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate)
+  if (!match) {
+    return false
+  }
+
+  const birthYear = Number(match[1])
+  const birthMonth = Number(match[2])
+  const birthDay = Number(match[3])
+  const today = todayIsoDate().split('-').map(Number)
+  const age =
+    today[0] -
+    birthYear -
+    (today[1] < birthMonth ||
+    (today[1] === birthMonth && today[2] < birthDay)
+      ? 1
+      : 0)
+  return age < 18
+}
+
 export function AdminRentalDealsSection() {
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
@@ -66,6 +91,8 @@ export function AdminRentalDealsSection() {
   const [startDate, setStartDate] = useState(todayIsoDate)
   const [days, setDays] = useState(() => parsePrefillDays(searchParams.get('days')))
   const [paymentMethod, setPaymentMethod] = useState<'sbp' | 'card'>('sbp')
+  const [parentFullName, setParentFullName] = useState('')
+  const [parentPhone, setParentPhone] = useState('')
   const [batteryIds, setBatteryIds] = useState<string[]>([])
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
@@ -123,6 +150,10 @@ export function AdminRentalDealsSection() {
               deal.paymentStatus === 'missing' ||
               deal.documentStatus === 'pending' ||
               deal.handoverDocumentStatus === 'pending' ||
+              deal.parentalConsentStatus === 'pending' ||
+              (deal.parentalConsentSigned &&
+                (deal.documentStatus === 'draft' ||
+                  deal.handoverDocumentStatus === 'draft')) ||
               deal.returnDocumentStatus === 'pending' ||
               (deal.paymentStatus === 'succeeded' && !deal.cardLinked))),
       )
@@ -146,6 +177,12 @@ export function AdminRentalDealsSection() {
     !selectedUserPassportQuery.data.hasPassportData
       ? selectedUser
       : null
+  const selectedUserIsUnderage = selectedUser
+    ? isUnderage(selectedUserPassportQuery.data?.birthDate)
+    : false
+  const parentFieldsIncomplete =
+    selectedUserIsUnderage &&
+    (parentFullName.trim().length === 0 || parentPhone.trim().length === 0)
 
   const bikes = (bikesQuery.data ?? []).filter(
     (bike) => bike.status === 'available' || bike.id === bikeId,
@@ -194,9 +231,12 @@ export function AdminRentalDealsSection() {
       setBatteryIds([])
       setNotice({
         tone: 'success',
-        text: deal.documentSigned
-          ? 'Сделка создана. Ранее подписанный рамочный договор переиспользован; клиенту на подписание отправлен только акт приёма-передачи. Оплата появится после его подписания.'
-          : 'Сделка создана. Договор и акт приёма-передачи отправлены клиенту на подписание. Оплата появится после подписания обоих документов.',
+        text:
+          deal.parentalConsentRequired && !deal.parentalConsentSigned
+            ? 'Сделка создана. Согласие законного представителя отправлено родителю на подписание. Договор и акт приёма-передачи будут отправлены клиенту после подписания согласия.'
+            : deal.documentSigned
+              ? 'Сделка создана. Ранее подписанный рамочный договор переиспользован; клиенту на подписание отправлен только акт приёма-передачи. Оплата появится после его подписания.'
+              : 'Сделка создана. Договор и акт приёма-передачи отправлены клиенту на подписание. Оплата появится после подписания обоих документов.',
       })
       invalidateDeals()
     },
@@ -339,7 +379,7 @@ export function AdminRentalDealsSection() {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!selectedUser || !bikeId) {
+    if (!selectedUser || !bikeId || parentFieldsIncomplete) {
       return
     }
 
@@ -351,6 +391,8 @@ export function AdminRentalDealsSection() {
       days: Number.isFinite(createDays) ? createDays : 1,
       batteryIds,
       paymentMethod,
+      parentFullName: selectedUserIsUnderage ? parentFullName.trim() : null,
+      parentPhone: selectedUserIsUnderage ? parentPhone.trim() : null,
     })
   }
 
@@ -421,6 +463,8 @@ export function AdminRentalDealsSection() {
                   (candidate) => candidate.id === event.target.value,
                 )
                 setSelectedUserOverride(user ?? null)
+                setParentFullName('')
+                setParentPhone('')
               }}
             >
               <option value="">Выберите клиента</option>
@@ -483,6 +527,32 @@ export function AdminRentalDealsSection() {
             </select>
           </label>
 
+          {selectedUserIsUnderage && (
+            <>
+              <label>
+                ФИО законного представителя
+                <input
+                  value={parentFullName}
+                  required
+                  maxLength={255}
+                  placeholder="Фамилия Имя Отчество"
+                  onChange={(event) => setParentFullName(event.target.value)}
+                />
+              </label>
+
+              <label>
+                Телефон законного представителя
+                <input
+                  type="tel"
+                  value={parentPhone}
+                  required
+                  placeholder="+7 999 000-00-00"
+                  onChange={(event) => setParentPhone(event.target.value)}
+                />
+              </label>
+            </>
+          )}
+
           <fieldset className="battery-picker field-wide">
             <legend>Аккумуляторы</legend>
             <p className="muted">
@@ -528,6 +598,14 @@ export function AdminRentalDealsSection() {
             </div>
           </fieldset>
         </div>
+
+        {selectedUserIsUnderage && (
+          <p className="muted">
+            Клиенту ещё не исполнилось 18 лет. Укажите ФИО и телефон законного
+            представителя: ему первому отправится согласие на подписание. Договор и акт
+            приёма-передачи будут отправлены клиенту только после подписания согласия.
+          </p>
+        )}
 
         {requiredPassportUser && (
           <div className="rental-passport-warning" role="alert">
@@ -587,7 +665,12 @@ export function AdminRentalDealsSection() {
           <button
             className="button"
             type="submit"
-            disabled={createMutation.isPending || !selectedUser || !bikeId}
+            disabled={
+              createMutation.isPending ||
+              !selectedUser ||
+              !bikeId ||
+              parentFieldsIncomplete
+            }
           >
             {createMutation.isPending ? 'Создание…' : 'Создать сделку и отправить документы'}
           </button>
@@ -643,6 +726,8 @@ export function AdminRentalDealsSection() {
             deal.status === 'active' &&
             deal.paymentStatus !== 'succeeded' &&
             !deal.cardLinked
+          const consentSatisfied =
+            !deal.parentalConsentRequired || deal.parentalConsentSigned
           const isFinishing = finishingDealId === deal.id
           const isBusy =
             refreshMutation.isPending ||
@@ -699,6 +784,31 @@ export function AdminRentalDealsSection() {
                     </span>
                   </span>
                 </div>
+                {(deal.parentalConsentRequired || deal.parentalConsentStatus) && (
+                  <div className="rental-deal-field">
+                    <span className="rental-deal-field__label">
+                      Согласие законного представителя
+                    </span>
+                    <span>
+                      {deal.parentalConsentStatus ? (
+                        <span className={statusBadgeClass(deal.parentalConsentStatus)}>
+                          {documentStatusLabel(deal.parentalConsentStatus)}
+                        </span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                      {deal.parentFullName && (
+                        <span className="muted"> · {deal.parentFullName}</span>
+                      )}
+                      {deal.parentalConsentValidUntil && (
+                        <span className="muted">
+                          {' '}
+                          · действует до {formatDateOnly(deal.parentalConsentValidUntil)}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                )}
                 <div className="rental-deal-field">
                   <span className="rental-deal-field__label">Оплата</span>
                   <span>
@@ -864,6 +974,22 @@ export function AdminRentalDealsSection() {
               </div>
 
               <div className="rental-deal-row__actions">
+                {deal.parentalConsentDocumentId && (
+                  <button
+                    className="button button--ghost"
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      openDocumentMutation.mutate({
+                        documentId: deal.parentalConsentDocumentId!,
+                        signed: deal.parentalConsentSigned,
+                        fileName: 'parental-consent',
+                      })
+                    }
+                  >
+                    Открыть согласие
+                  </button>
+                )}
                 {hasContract && (
                   <button
                     className="button button--ghost"
@@ -930,16 +1056,18 @@ export function AdminRentalDealsSection() {
                     Подтвердить оплату
                   </button>
                 )}
-                {deal.paymentStatus === 'failed' && deal.status === 'active' && (
-                  <button
-                    className="button button--ghost"
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => retryPaymentMutation.mutate(deal.id)}
-                  >
-                    Повторить оплату
-                  </button>
-                )}
+                {deal.paymentStatus === 'failed' &&
+                  deal.status === 'active' &&
+                  consentSatisfied && (
+                    <button
+                      className="button button--ghost"
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => retryPaymentMutation.mutate(deal.id)}
+                    >
+                      Повторить оплату
+                    </button>
+                  )}
                 {deal.penalty &&
                   deal.penalty.isFixed &&
                   deal.penalty.outstandingDays > 0 &&
@@ -989,7 +1117,12 @@ export function AdminRentalDealsSection() {
                   <button
                     className="button"
                     type="button"
-                    disabled={isBusy}
+                    disabled={isBusy || !consentSatisfied}
+                    title={
+                      !consentSatisfied
+                        ? 'Сначала необходимо подписание согласия законного представителя'
+                        : undefined
+                    }
                     onClick={() =>
                       isFinishing ? setFinishingDealId(null) : startFinishing(deal)
                     }

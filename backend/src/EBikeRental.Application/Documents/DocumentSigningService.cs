@@ -60,6 +60,10 @@ public sealed class DocumentSigningService(
             throw new ArgumentException("Document must be 20 MB or smaller.", nameof(command));
         }
 
+        var (signerFullName, signerPhone) = NormalizeSigner(
+            command.SignerFullName,
+            command.SignerPhone);
+
         var contentHash = Sha256Hex(content);
         var fileKey = await storage.SaveAsync(
             new MemoryStream(content, writable: false),
@@ -83,6 +87,8 @@ public sealed class DocumentSigningService(
                 FileKey = fileKey,
                 ContentHash = contentHash,
                 Provider = "podpislon",
+                SignerFullName = signerFullName,
+                SignerPhone = signerPhone,
                 Status = DocumentStatus.Draft,
                 CreatedAt = now
             };
@@ -93,33 +99,29 @@ public sealed class DocumentSigningService(
             try
             {
                 var result = await podpislon.RequestSigningAsync(
-                    new PodpislonSigningRequest(
-                        document.Id,
-                        command.FileName,
-                        content,
-                        user.Phone,
-                        user.FirstName,
-                        user.LastName,
-                        user.MiddleName),
+                    BuildSigningRequest(document, user, command.FileName, content),
                     cancellationToken);
 
-                var pepAgreement = await EnsureLegalDocumentAsync(
-                    LegalDocumentType.PepAgreement,
-                    PepAgreementVersion,
-                    cancellationToken);
-
-                var acceptance = await documents.GetActiveAcceptanceAsync(
-                    user.Id,
-                    pepAgreement.Id,
-                    cancellationToken);
-                if (acceptance is null)
+                if (!HasExternalSigner(document))
                 {
-                    acceptance = CreateAcceptance(
+                    var pepAgreement = await EnsureLegalDocumentAsync(
+                        LegalDocumentType.PepAgreement,
+                        PepAgreementVersion,
+                        cancellationToken);
+
+                    var acceptance = await documents.GetActiveAcceptanceAsync(
                         user.Id,
                         pepAgreement.Id,
-                        command.IpAddress,
-                        command.UserAgent);
-                    await documents.AddAcceptanceAsync(acceptance, cancellationToken);
+                        cancellationToken);
+                    if (acceptance is null)
+                    {
+                        acceptance = CreateAcceptance(
+                            user.Id,
+                            pepAgreement.Id,
+                            command.IpAddress,
+                            command.UserAgent);
+                        await documents.AddAcceptanceAsync(acceptance, cancellationToken);
+                    }
                 }
 
                 document.ExternalDocId = result.ExternalDocumentId;
@@ -175,6 +177,10 @@ public sealed class DocumentSigningService(
             throw new ArgumentException("Document must be 20 MB or smaller.", nameof(command));
         }
 
+        var (signerFullName, signerPhone) = NormalizeSigner(
+            command.SignerFullName,
+            command.SignerPhone);
+
         var fileKey = await storage.SaveAsync(
             new MemoryStream(command.Content, writable: false),
             "application/pdf",
@@ -196,6 +202,8 @@ public sealed class DocumentSigningService(
                 FileKey = fileKey,
                 ContentHash = Sha256Hex(command.Content),
                 Provider = "podpislon",
+                SignerFullName = signerFullName,
+                SignerPhone = signerPhone,
                 Status = DocumentStatus.Draft,
                 CreatedAt = clock.GetUtcNow()
             };
@@ -306,29 +314,31 @@ public sealed class DocumentSigningService(
         var content = await ReadAllAsync(stored, cancellationToken);
 
         var result = await podpislon.RequestSigningAsync(
-            new PodpislonSigningRequest(
-                document.Id,
+            BuildSigningRequest(
+                document,
+                user,
                 $"{DocumentKinds.ToApiValue(document.Kind)}-{document.Id}.pdf",
-                content,
-                user.Phone,
-                user.FirstName,
-                user.LastName,
-                user.MiddleName),
+                content),
             cancellationToken);
 
-        var pepAgreement = await EnsureLegalDocumentAsync(
-            LegalDocumentType.PepAgreement,
-            PepAgreementVersion,
-            cancellationToken);
-
-        var acceptance = await documents.GetActiveAcceptanceAsync(
-            user.Id,
-            pepAgreement.Id,
-            cancellationToken);
-        if (acceptance is null)
+        if (!HasExternalSigner(document))
         {
-            acceptance = CreateAcceptance(user.Id, pepAgreement.Id, ipAddress, userAgent);
-            await documents.AddAcceptanceAsync(acceptance, cancellationToken);
+            // The legal representative signs outside the customer's account, so
+            // the renter's PEP acceptance is not recorded for their signature.
+            var pepAgreement = await EnsureLegalDocumentAsync(
+                LegalDocumentType.PepAgreement,
+                PepAgreementVersion,
+                cancellationToken);
+
+            var acceptance = await documents.GetActiveAcceptanceAsync(
+                user.Id,
+                pepAgreement.Id,
+                cancellationToken);
+            if (acceptance is null)
+            {
+                acceptance = CreateAcceptance(user.Id, pepAgreement.Id, ipAddress, userAgent);
+                await documents.AddAcceptanceAsync(acceptance, cancellationToken);
+            }
         }
 
         document.ExternalDocId = result.ExternalDocumentId;
@@ -623,19 +633,23 @@ public sealed class DocumentSigningService(
             "application/pdf",
             cancellationToken);
 
-        var pepAgreement = await EnsureLegalDocumentAsync(
-            LegalDocumentType.PepAgreement,
-            PepAgreementVersion,
-            cancellationToken);
-
-        var acceptance = await documents.GetActiveAcceptanceAsync(
-            document.UserId,
-            pepAgreement.Id,
-            cancellationToken);
-        if (acceptance is null)
+        UserAcceptance? acceptance = null;
+        if (!HasExternalSigner(document))
         {
-            acceptance = CreateAcceptance(document.UserId, pepAgreement.Id, null, null);
-            await documents.AddAcceptanceAsync(acceptance, cancellationToken);
+            var pepAgreement = await EnsureLegalDocumentAsync(
+                LegalDocumentType.PepAgreement,
+                PepAgreementVersion,
+                cancellationToken);
+
+            acceptance = await documents.GetActiveAcceptanceAsync(
+                document.UserId,
+                pepAgreement.Id,
+                cancellationToken);
+            if (acceptance is null)
+            {
+                acceptance = CreateAcceptance(document.UserId, pepAgreement.Id, null, null);
+                await documents.AddAcceptanceAsync(acceptance, cancellationToken);
+            }
         }
 
         var signedAt = state.SignedAt ?? clock.GetUtcNow();
@@ -645,8 +659,11 @@ public sealed class DocumentSigningService(
             DocumentId = document.Id,
             UserId = document.UserId,
             SignatureType = "pep",
-            PepAgreementAcceptanceId = acceptance.Id,
-            PhoneAtSigning = document.User?.Phone ?? string.Empty,
+            PepAgreementAcceptanceId = acceptance?.Id,
+            SignerFullName = document.SignerFullName,
+            PhoneAtSigning = HasExternalSigner(document)
+                ? document.SignerPhone!
+                : document.User?.Phone ?? string.Empty,
             SignedAt = signedAt,
             OriginalHash = document.ContentHash,
             SignedHash = Sha256Hex(signedFile.Content),
@@ -731,6 +748,86 @@ public sealed class DocumentSigningService(
 
     private static string Sha256Hex(string content)
         => Sha256Hex(Encoding.UTF8.GetBytes(content));
+
+    private static bool HasExternalSigner(SignableDocument document)
+        => !string.IsNullOrWhiteSpace(document.SignerFullName) &&
+           !string.IsNullOrWhiteSpace(document.SignerPhone);
+
+    private static (string? FullName, string? Phone) NormalizeSigner(
+        string? signerFullName,
+        string? signerPhone)
+    {
+        var fullName = string.IsNullOrWhiteSpace(signerFullName)
+            ? null
+            : signerFullName.Trim();
+        var phone = string.IsNullOrWhiteSpace(signerPhone)
+            ? null
+            : signerPhone.Trim();
+
+        if ((fullName is null) != (phone is null))
+        {
+            throw new ArgumentException(
+                "Signer full name and phone must be provided together.");
+        }
+
+        if (fullName is not null)
+        {
+            if (fullName.Length > 255 || phone!.Length > 20)
+            {
+                throw new ArgumentException("Signer data is too long.");
+            }
+
+            _ = SplitFullName(fullName);
+        }
+
+        return (fullName, phone);
+    }
+
+    private static PodpislonSigningRequest BuildSigningRequest(
+        SignableDocument document,
+        User user,
+        string fileName,
+        byte[] content)
+    {
+        if (HasExternalSigner(document))
+        {
+            var (firstName, lastName, middleName) = SplitFullName(document.SignerFullName!);
+            return new PodpislonSigningRequest(
+                document.Id,
+                fileName,
+                content,
+                document.SignerPhone!,
+                firstName,
+                lastName,
+                middleName);
+        }
+
+        return new PodpislonSigningRequest(
+            document.Id,
+            fileName,
+            content,
+            user.Phone,
+            user.FirstName,
+            user.LastName,
+            user.MiddleName);
+    }
+
+    private static (string FirstName, string LastName, string? MiddleName) SplitFullName(
+        string fullName)
+    {
+        var parts = fullName
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length < 2)
+        {
+            throw new ArgumentException(
+                "Signer full name must contain at least last name and first name.");
+        }
+
+        var middleName = parts.Length > 2
+            ? string.Join(" ", parts.Skip(2))
+            : null;
+        return (parts[1], parts[0], middleName);
+    }
 
     private static string BuildFullName(User user)
         => string.Join(

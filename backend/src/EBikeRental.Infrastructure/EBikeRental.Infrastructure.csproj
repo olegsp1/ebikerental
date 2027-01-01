@@ -9,6 +9,7 @@
     <EmbeddedResource Include="Documents\framework-contract-template.html" LogicalName="EBikeRental.Infrastructure.framework-contract-template.html" />
     <EmbeddedResource Include="Documents\handover-act-template.html" LogicalName="EBikeRental.Infrastructure.handover-act-template.html" />
     <EmbeddedResource Include="Documents\return-act-template.html" LogicalName="EBikeRental.Infrastructure.return-act-template.html" />
+    <EmbeddedResource Include="Documents\parental-consent-template.html" LogicalName="EBikeRental.Infrastructure.parental-consent-template.html" />
   </ItemGroup>
 
   <ItemGroup>
