@@ -1564,6 +1564,49 @@ textarea {
   margin: 0;
 }
 
+.instruction-steps {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding-left: 1.35rem;
+}
+
+.instruction-steps li {
+  padding-left: 0.35rem;
+}
+
+.instruction-steps li::marker {
+  color: var(--red);
+  font-weight: 800;
+}
+
+.instruction-steps a {
+  color: var(--light);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.instruction-figure {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  margin: 0.9rem 0 0.25rem;
+}
+
+.instruction-figure img {
+  display: block;
+  width: min(100%, 360px);
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.instruction-figure figcaption {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
 .admin-layout {
   display: grid;
   gap: 1.5rem;

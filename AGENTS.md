@@ -443,7 +443,9 @@
   lists admins and creates document-only managers on the separate `/admin/admins` page.
   Passport data lives on `/admin/passport` (`AdminPassportSection.tsx`).
 - The bike detail page (`/bikes/:id`) renders a «Подать заявку» button below the price.
-  A `customer` submits via `src/api/bikeRequests.ts`; unauthenticated visitors go to
+  A `customer` submits via `src/api/bikeRequests.ts` and is redirected to the instruction
+  page `/instruction` (`BikeRequestInstructionPage.tsx`, text and Podpislon SMS example
+  image from `frontend/public/images/podpislon-sms.jpg`); unauthenticated visitors go to
   `/login?returnTo=/bikes/:id`, and admins do not see the button. The separate
   `/admin/bike-requests` page renders `AdminBikeRequestsSection.tsx` showing all requests.
 - Every payment is shown on the separate `/admin/payments` page

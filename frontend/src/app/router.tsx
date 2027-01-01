@@ -13,6 +13,7 @@ import { AdminPassportPage } from '../pages/AdminPassportPage'
 import { AdminPaymentsPage } from '../pages/AdminPaymentsPage'
 import { AdminRentalDealsPage } from '../pages/AdminRentalDealsPage'
 import { BikeDetailPage } from '../pages/BikeDetailPage'
+import { BikeRequestInstructionPage } from '../pages/BikeRequestInstructionPage'
 import { HomePage } from '../pages/HomePage'
 import { LoginPage } from '../pages/LoginPage'
 import { OfferPage } from '../pages/OfferPage'
@@ -25,6 +26,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'bikes/:id', element: <BikeDetailPage /> },
+      { path: 'instruction', element: <BikeRequestInstructionPage /> },
       { path: 'offer', element: <OfferPage /> },
       { path: 'privacy', element: <PrivacyPage /> },
       { path: 'login', element: <LoginPage /> },

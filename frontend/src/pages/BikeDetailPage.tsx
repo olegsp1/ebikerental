@@ -45,12 +45,8 @@ export function BikeDetailPage() {
   const requestMutation = useMutation({
     mutationFn: ({ bikeId, days }: { bikeId: string; days: number }) =>
       bikeRequestsApi.create(bikeId, days),
-    onSuccess: (_request, variables) => {
-      setRequestState({
-        bikeId: variables.bikeId,
-        tone: 'success',
-        text: `Заявка на ${variables.days} сут. подана. Администратор свяжется с вами.`,
-      })
+    onSuccess: () => {
+      navigate('/instruction')
     },
     onError: (requestError, variables) => {
       setRequestState({
