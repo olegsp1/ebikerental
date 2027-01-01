@@ -221,6 +221,8 @@ public sealed class RentalDealService(
                 BatteryId = battery.Id,
                 Brand = battery.Brand,
                 Name = battery.Name,
+                Number = battery.Number,
+                Type = battery.Type,
                 CompatibleModels = battery.CompatibleModels,
                 DailyPriceKop = battery.DailyPriceKop,
                 ValueKop = battery.ValueKop,
@@ -2718,7 +2720,9 @@ public sealed class RentalDealService(
                 battery.CompatibleModels,
                 battery.DailyPriceKop,
                 battery.ValueKop,
-                battery.LossPenaltyKop))
+                battery.LossPenaltyKop,
+                battery.Number,
+                battery.Type))
             .ToList();
 
         return new RentalDocumentData(
@@ -2854,6 +2858,8 @@ public sealed class RentalDealService(
                     battery.BatteryId,
                     battery.Brand,
                     battery.Name,
+                    battery.Number,
+                    battery.Type,
                     battery.CompatibleModels,
                     battery.DailyPriceKop,
                     battery.ValueKop,

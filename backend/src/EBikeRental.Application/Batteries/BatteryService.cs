@@ -103,6 +103,8 @@ public sealed class BatteryService(IBatteryRepository batteries) : IBatteryServi
     {
         battery.Brand = command.Brand.Trim();
         battery.Name = command.Name.Trim();
+        battery.Number = command.Number.Trim();
+        battery.Type = command.Type.Trim();
         battery.CompatibleModels = command.CompatibleModels.Trim();
         battery.DailyPriceKop = command.DailyPriceKop;
         battery.ValueKop = command.ValueKop;

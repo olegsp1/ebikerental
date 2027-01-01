@@ -28,6 +28,8 @@ public sealed class PaymentServiceTests
         var battery = Assert.Single(initial.Batteries);
         Assert.Equal("Elvira", battery.Brand);
         Assert.Equal("48V 12Ah", battery.Model);
+        Assert.Equal("AB-001", battery.Number);
+        Assert.Equal("Li-ion", battery.Type);
         Assert.Equal("Elvira City", battery.CompatibleModels);
         Assert.Equal(new DateOnly(2026, 12, 10), initial.PeriodStart);
         Assert.Equal(new DateOnly(2026, 12, 23), initial.PeriodEnd);
@@ -362,6 +364,8 @@ public sealed class PaymentServiceTests
                 BatteryId = Guid.NewGuid(),
                 Brand = "Elvira",
                 Name = "48V 12Ah",
+                Number = "AB-001",
+                Type = "Li-ion",
                 CompatibleModels = "Elvira City",
                 DailyPriceKop = 10_000
             });

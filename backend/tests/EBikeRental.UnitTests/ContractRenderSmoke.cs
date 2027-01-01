@@ -65,14 +65,18 @@ public sealed class ContractRenderSmoke
                     "Elvira City 26",
                     5000,
                     1500000,
-                    2_000_000),
+                    2_000_000,
+                    "AB-001",
+                    "Li-ion"),
                 new ContractBatteryData(
                     "Elvira",
                     "48V 16Ah",
                     "Elvira Cargo",
                     5000,
                     2000000,
-                    2_500_000)
+                    2_500_000,
+                    "AB-002",
+                    "Li-ion")
             ],
             Requisites: requisites,
             Return: new ReturnActData(

@@ -7,7 +7,9 @@ public sealed record BatteryCommand(
     int DailyPriceKop,
     int ValueKop,
     int LossPenaltyKop = 0,
-    bool IsActive = true);
+    bool IsActive = true,
+    string Number = "",
+    string Type = "");
 
 public enum BatteryDeleteResult
 {

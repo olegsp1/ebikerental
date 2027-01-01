@@ -162,6 +162,8 @@ CREATE TABLE batteries (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     brand               varchar(100) NOT NULL,            -- марка АКБ
     name                varchar(100) NOT NULL,            -- модель АКБ
+    number              varchar(100) NOT NULL DEFAULT '', -- номер АКБ
+    type                varchar(100) NOT NULL DEFAULT '', -- тип АКБ
     compatible_models   varchar(200) NOT NULL,            -- подходящие модели велосипедов
     daily_price_kop     int NOT NULL DEFAULT 0 CHECK (daily_price_kop >= 0), -- доплата за сутки
     value_kop           int NOT NULL DEFAULT 0 CHECK (value_kop >= 0),       -- оценочная стоимость
@@ -263,6 +265,8 @@ CREATE TABLE rental_batteries (                              -- аккумуля
     battery_id          uuid NOT NULL REFERENCES batteries(id),
     brand               varchar(100) NOT NULL,            -- снимок марки на момент сделки
     name                varchar(100) NOT NULL,            -- снимок модели на момент сделки
+    number              varchar(100) NOT NULL DEFAULT '', -- снимок номера АКБ
+    type                varchar(100) NOT NULL DEFAULT '', -- снимок типа АКБ
     compatible_models   varchar(200) NOT NULL,
     daily_price_kop     int NOT NULL,                     -- доплата за сутки, зафиксированная в сделке
     value_kop           int NOT NULL,                     -- оценочная стоимость для акта

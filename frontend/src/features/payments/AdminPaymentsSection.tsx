@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { paymentsApi } from '../../api/payments'
 import { formatRubles } from '../bikes/bikeDisplay'
+import { formatBatteryLabel } from '../batteries/batteryDisplay'
 import {
   formatDateOnly,
   paymentStatusLabel,
@@ -190,9 +191,7 @@ function AdminPaymentRow({ payment }: { payment: AdminPayment }) {
           {payment.batteries.length > 0 && (
             <span className="muted">
               Аккумуляторы:{' '}
-              {payment.batteries
-                .map((battery) => `${battery.brand} ${battery.model}`)
-                .join(', ')}
+              {payment.batteries.map(formatBatteryLabel).join(', ')}
             </span>
           )}
         </div>

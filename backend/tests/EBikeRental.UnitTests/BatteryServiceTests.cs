@@ -18,10 +18,14 @@ public sealed class BatteryServiceTests
             " Elvira City 26 ",
             10_000,
             1_500_000,
-            2_000_000));
+            2_000_000,
+            Number: " AB-001 ",
+            Type: " Li-ion "));
 
         Assert.Equal("Elvira", battery.Brand);
         Assert.Equal("48V 12Ah", battery.Name);
+        Assert.Equal("AB-001", battery.Number);
+        Assert.Equal("Li-ion", battery.Type);
         Assert.Equal("Elvira City 26", battery.CompatibleModels);
         Assert.Equal(10_000, battery.DailyPriceKop);
         Assert.Equal(1_500_000, battery.ValueKop);

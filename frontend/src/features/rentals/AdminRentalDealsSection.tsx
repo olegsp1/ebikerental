@@ -8,6 +8,7 @@ import { rentalsApi } from '../../api/rentals'
 import { formatRubles } from '../bikes/bikeDisplay'
 import { useAdminBikes } from '../bikes/useBikes'
 import { useActiveBatteries } from '../batteries/useBatteries'
+import { formatBatteryLabel } from '../batteries/batteryDisplay'
 import { RentalPaymentPanel } from './RentalPaymentPanel'
 import {
   currentTimeValue,
@@ -518,10 +519,8 @@ export function AdminRentalDealsSection() {
                     }
                   />
                   <span>
-                    <strong>
-                      {battery.brand} {battery.name}
-                    </strong>{' '}
-                    · {battery.compatibleModels} ·{' '}
+                    <strong>{formatBatteryLabel(battery)}</strong> ·{' '}
+                    {battery.compatibleModels} ·{' '}
                     {formatRubles(battery.dailyPriceKop)} / день
                   </span>
                 </label>
@@ -857,9 +856,7 @@ export function AdminRentalDealsSection() {
                   <div className="rental-deal-field rental-deal-field--wide">
                     <span className="rental-deal-field__label">Аккумуляторы</span>
                     <span>
-                      {deal.batteries
-                        .map((battery) => `${battery.brand} ${battery.model}`)
-                        .join(', ')}{' '}
+                      {deal.batteries.map(formatBatteryLabel).join(', ')}{' '}
                       · {formatRubles(deal.batteriesDailyPriceKop)} / день
                     </span>
                   </div>

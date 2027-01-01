@@ -203,6 +203,8 @@ public sealed class PaymentService(
                 battery.BatteryId,
                 battery.Brand,
                 battery.Name,
+                battery.Number,
+                battery.Type,
                 battery.CompatibleModels))
             .ToList();
 

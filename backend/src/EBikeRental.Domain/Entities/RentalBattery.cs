@@ -10,6 +10,8 @@ public sealed class RentalBattery
     public Guid BatteryId { get; set; }
     public string Brand { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+    public string Number { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
     public string CompatibleModels { get; set; } = string.Empty;
     public int DailyPriceKop { get; set; }
     public int ValueKop { get; set; }

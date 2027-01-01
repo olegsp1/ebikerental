@@ -10,7 +10,9 @@ public sealed record SaveBatteryRequest(
     int DailyPriceKop,
     int ValueKop,
     int LossPenaltyKop = 0,
-    bool IsActive = true)
+    bool IsActive = true,
+    string? Number = null,
+    string? Type = null)
 {
     public BatteryCommand ToCommand() => new(
         Brand ?? string.Empty,
@@ -19,13 +21,17 @@ public sealed record SaveBatteryRequest(
         DailyPriceKop,
         ValueKop,
         LossPenaltyKop,
-        IsActive);
+        IsActive,
+        Number ?? string.Empty,
+        Type ?? string.Empty);
 }
 
 public sealed record BatteryResponse(
     Guid Id,
     string Brand,
     string Name,
+    string Number,
+    string Type,
     string CompatibleModels,
     int DailyPriceKop,
     int ValueKop,
@@ -37,6 +43,8 @@ public sealed record BatteryResponse(
         battery.Id,
         battery.Brand,
         battery.Name,
+        battery.Number,
+        battery.Type,
         battery.CompatibleModels,
         battery.DailyPriceKop,
         battery.ValueKop,

@@ -286,6 +286,15 @@ npm run build
 - Для БД, созданной до появления необязательной цены без скидки, примените
   миграцию `db/migrations/20261220_add_bike_price_without_discount.sql`.
 
+- Для БД, созданной до появления номера и типа аккумулятора, примените миграцию
+  (добавляет `batteries.number`, `batteries.type`, `rental_batteries.number` и
+  `rental_batteries.type`):
+
+  ```powershell
+  Get-Content -Raw db/migrations/20270101_add_battery_number_and_type.sql |
+    docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1
+  ```
+
 - Сбросить локальную БД и применить схему заново:
 
   ```powershell

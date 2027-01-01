@@ -255,7 +255,9 @@ public sealed class RentalDealServiceTests
             "Elvira City 26",
             dailyPriceKop: 10_000,
             valueKop: 1_500_000,
-            lossPenaltyKop: 2_000_000);
+            lossPenaltyKop: 2_000_000,
+            number: "AB-001",
+            type: "Li-ion");
         var second = fixture.AddBattery(
             "Elvira",
             "48V 16Ah",
@@ -286,6 +288,8 @@ public sealed class RentalDealServiceTests
         var snapshot = Assert.Single(rental.Batteries, item => item.BatteryId == first.Id);
         Assert.Equal("Elvira", snapshot.Brand);
         Assert.Equal("48V 12Ah", snapshot.Name);
+        Assert.Equal("AB-001", snapshot.Number);
+        Assert.Equal("Li-ion", snapshot.Type);
         Assert.Equal("Elvira City 26", snapshot.CompatibleModels);
         Assert.Equal(10_000, snapshot.DailyPriceKop);
         Assert.Equal(1_500_000, snapshot.ValueKop);
@@ -294,6 +298,9 @@ public sealed class RentalDealServiceTests
         var data = fixture.ContractGenerator.LastData!;
         Assert.Equal(225_000, data.TotalKop);
         Assert.Equal(2, data.Batteries.Count);
+        Assert.Contains(
+            data.Batteries,
+            item => item.Number == "AB-001" && item.Type == "Li-ion");
         Assert.Contains(data.Batteries, item => item.CompatibleModels == "Elvira City 26");
         Assert.Contains(data.Batteries, item => item.LossPenaltyKop == 2_500_000);
     }
@@ -2504,13 +2511,17 @@ public sealed class RentalDealServiceTests
             string compatibleModels,
             int dailyPriceKop,
             int valueKop,
-            int lossPenaltyKop = 0)
+            int lossPenaltyKop = 0,
+            string number = "",
+            string type = "")
         {
             var battery = new Battery
             {
                 Id = Guid.NewGuid(),
                 Brand = brand,
                 Name = name,
+                Number = number,
+                Type = type,
                 CompatibleModels = compatibleModels,
                 DailyPriceKop = dailyPriceKop,
                 ValueKop = valueKop,

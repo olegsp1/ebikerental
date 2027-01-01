@@ -78,6 +78,9 @@
   `uq_payments_active_period` so a penalty payment and a daily payment can share a
   period start date) to an existing DB:
   `Get-Content -Raw db/migrations/20261231_add_late_return_penalty.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
+- Apply the battery number/type migration (adds `number` and `type` to `batteries` and
+  `rental_batteries`) to an existing DB:
+  `Get-Content -Raw db/migrations/20270101_add_battery_number_and_type.sql | docker compose exec -T postgres psql -U ebikerental -d ebikerental -v ON_ERROR_STOP=1`
 - Run API: `dotnet run --project backend/src/EBikeRental.Api`
   - HTTP: `http://localhost:5080`
   - OpenAPI (Development): `http://localhost:5080/openapi/v1.json`
@@ -482,12 +485,14 @@
   duration `days` (1..365) and `created_at`; rows cascade-delete with their bike, and a
   customer can submit only one request per bike. The admin «Оформить» action opens
   `/admin/rentals` prefilled from the request.
-- `batteries` stores `brand`, `name`, `compatible_models` (free text),
-  `daily_price_kop` (daily rental surcharge), `value_kop` (replacement value in the
-  act), `loss_penalty_kop` (penalty if the battery is lost) and `is_active`.
-  `rental_batteries` snapshots brand/model/compatible models, daily price, value and
-  loss penalty per `(rental_id, battery_id)`; rows cascade-delete with the rental, and
-  the battery FK is `RESTRICT` so a battery with rental history cannot be deleted.
+- `batteries` stores `brand`, `name`, `number` (inventory/serial number), `type`
+  (battery type, e.g. Li-ion), `compatible_models` (free text), `daily_price_kop`
+  (daily rental surcharge), `value_kop` (replacement value in the act),
+  `loss_penalty_kop` (penalty if the battery is lost) and `is_active`.
+  `rental_batteries` snapshots brand/model/number/type/compatible models, daily price,
+  value and loss penalty per `(rental_id, battery_id)`; rows cascade-delete with the
+  rental, and the battery FK is `RESTRICT` so a battery with rental history cannot be
+  deleted.
 - `bikes.value_kop` is the estimated bike value printed on page 1 of the act;
   `bikes.loss_penalty_kop` is the bike-loss penalty printed on page 3. Both default to
   0 and must be non-negative; zero renders as `—`.

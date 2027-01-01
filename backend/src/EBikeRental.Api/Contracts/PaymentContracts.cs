@@ -6,6 +6,8 @@ public sealed record PaymentBatteryResponse(
     Guid BatteryId,
     string Brand,
     string Model,
+    string Number,
+    string Type,
     string CompatibleModels);
 
 public sealed record PaymentResponse(
@@ -47,6 +49,8 @@ public sealed record PaymentResponse(
                 battery.BatteryId,
                 battery.Brand,
                 battery.Model,
+                battery.Number,
+                battery.Type,
                 battery.CompatibleModels))
             .ToList(),
         view.PeriodStart,

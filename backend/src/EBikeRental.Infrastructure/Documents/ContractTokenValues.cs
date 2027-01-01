@@ -128,12 +128,7 @@ internal static class ContractTokenValues
                 ? string.Join(
                     ", ",
                     batteries
-                        .Select(battery =>
-                            string.Join(
-                                " ",
-                                new[] { battery.Brand, battery.Model }
-                                    .Where(part => !string.IsNullOrWhiteSpace(part))
-                                    .Select(part => part.Trim())))
+                        .Select(FormatBatteryLabel)
                         .Distinct(StringComparer.OrdinalIgnoreCase))
                 : "—",
             ["ЗАРЯДКА"] = string.IsNullOrWhiteSpace(data.Charger)
@@ -192,7 +187,7 @@ internal static class ContractTokenValues
             var batteryList = string.Join(
                 ", ",
                 data.Batteries.Select(battery =>
-                    $"{battery.Brand} {battery.Model} ({battery.CompatibleModels})"));
+                    $"{FormatBatteryLabel(battery)} ({battery.CompatibleModels})"));
             parts.Add($"Аккумуляторные батареи: {batteryList}");
         }
 
@@ -202,5 +197,29 @@ internal static class ContractTokenValues
         }
 
         return parts.Count > 0 ? string.Join("; ", parts) : "—";
+    }
+
+    private static string FormatBatteryLabel(ContractBatteryData battery)
+    {
+        var brandModel = string.Join(
+            " ",
+            new[] { battery.Brand, battery.Model }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part.Trim()));
+
+        var details = new List<string>();
+        if (!string.IsNullOrWhiteSpace(battery.Type))
+        {
+            details.Add($"тип: {battery.Type.Trim()}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(battery.Number))
+        {
+            details.Add($"№ {battery.Number.Trim()}");
+        }
+
+        return details.Count == 0
+            ? brandModel
+            : $"{brandModel} ({string.Join(", ", details)})";
     }
 }

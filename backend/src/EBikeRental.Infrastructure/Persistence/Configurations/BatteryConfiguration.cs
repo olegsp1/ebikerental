@@ -14,6 +14,8 @@ public sealed class BatteryConfiguration : IEntityTypeConfiguration<Battery>
         builder.Property(x => x.Id).HasColumnName("id");
         builder.Property(x => x.Brand).HasColumnName("brand").HasMaxLength(100).IsRequired();
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+        builder.Property(x => x.Number).HasColumnName("number").HasMaxLength(100).IsRequired();
+        builder.Property(x => x.Type).HasColumnName("type").HasMaxLength(100).IsRequired();
         builder.Property(x => x.CompatibleModels)
             .HasColumnName("compatible_models")
             .HasMaxLength(200)
@@ -39,6 +41,8 @@ public sealed class RentalBatteryConfiguration : IEntityTypeConfiguration<Rental
         builder.Property(x => x.BatteryId).HasColumnName("battery_id");
         builder.Property(x => x.Brand).HasColumnName("brand").HasMaxLength(100).IsRequired();
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+        builder.Property(x => x.Number).HasColumnName("number").HasMaxLength(100).IsRequired();
+        builder.Property(x => x.Type).HasColumnName("type").HasMaxLength(100).IsRequired();
         builder.Property(x => x.CompatibleModels)
             .HasColumnName("compatible_models")
             .HasMaxLength(200)

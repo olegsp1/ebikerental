@@ -13,6 +13,8 @@ export interface PaymentBattery {
   batteryId: string
   brand: string
   model: string
+  number: string
+  type: string
   compatibleModels: string
 }
 

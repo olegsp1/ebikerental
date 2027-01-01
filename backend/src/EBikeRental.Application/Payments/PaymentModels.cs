@@ -11,6 +11,8 @@ public sealed record PaymentBatteryView(
     Guid BatteryId,
     string Brand,
     string Model,
+    string Number,
+    string Type,
     string CompatibleModels);
 
 public sealed record PaymentView(

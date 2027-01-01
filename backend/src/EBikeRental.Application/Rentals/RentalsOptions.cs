@@ -75,6 +75,8 @@ public sealed record ContractBatteryData(
     string CompatibleModels,
     int DailyPriceKop,
     int ValueKop,
-    int LossPenaltyKop);
+    int LossPenaltyKop,
+    string Number = "",
+    string Type = "");
 
 

@@ -28,6 +28,8 @@ public sealed record RentalBatteryView(
     Guid BatteryId,
     string Brand,
     string Model,
+    string Number,
+    string Type,
     string CompatibleModels,
     int DailyPriceKop,
     int ValueKop,

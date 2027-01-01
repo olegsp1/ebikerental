@@ -10,6 +10,8 @@ import type { Battery, SaveBatteryPayload } from '../../types/battery'
 interface BatteryFormState {
   brand: string
   name: string
+  number: string
+  type: string
   compatibleModels: string
   dailyPriceRub: string
   valueRub: string
@@ -20,6 +22,8 @@ interface BatteryFormState {
 const emptyForm: BatteryFormState = {
   brand: '',
   name: '',
+  number: '',
+  type: '',
   compatibleModels: '',
   dailyPriceRub: '0',
   valueRub: '0',
@@ -31,6 +35,8 @@ function batteryToForm(battery: Battery): BatteryFormState {
   return {
     brand: battery.brand,
     name: battery.name,
+    number: battery.number,
+    type: battery.type,
     compatibleModels: battery.compatibleModels,
     dailyPriceRub: (battery.dailyPriceKop / 100).toString(),
     valueRub: (battery.valueKop / 100).toString(),
@@ -112,6 +118,8 @@ export function AdminBatteriesSection() {
     const payload: SaveBatteryPayload = {
       brand: form.brand.trim(),
       name: form.name.trim(),
+      number: form.number.trim(),
+      type: form.type.trim(),
       compatibleModels: form.compatibleModels.trim(),
       dailyPriceKop: Math.round(Number(form.dailyPriceRub || '0') * 100),
       valueKop: Math.round(Number(form.valueRub || '0') * 100),
@@ -189,6 +197,30 @@ export function AdminBatteriesSection() {
                 placeholder="48V 12Ah"
                 onChange={(event) =>
                   setForm((current) => ({ ...current, name: event.target.value }))
+                }
+              />
+            </label>
+
+            <label>
+              Номер
+              <input
+                value={form.number}
+                maxLength={100}
+                placeholder="АКБ-001"
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, number: event.target.value }))
+                }
+              />
+            </label>
+
+            <label>
+              Тип
+              <input
+                value={form.type}
+                maxLength={100}
+                placeholder="Li-ion"
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, type: event.target.value }))
                 }
               />
             </label>
@@ -330,6 +362,13 @@ export function AdminBatteriesSection() {
                     <span className="badge badge--service"> недоступен</span>
                   )}
                 </strong>
+                {(battery.number || battery.type) && (
+                  <span className="muted">
+                    {battery.number && `Номер: ${battery.number}`}
+                    {battery.number && battery.type && ' · '}
+                    {battery.type && `Тип: ${battery.type}`}
+                  </span>
+                )}
                 <span className="muted">
                   Подходит для: {battery.compatibleModels}
                 </span>

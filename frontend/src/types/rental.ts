@@ -22,6 +22,8 @@ export interface RentalBattery {
   batteryId: string
   brand: string
   model: string
+  number: string
+  type: string
   compatibleModels: string
   dailyPriceKop: number
   valueKop: number

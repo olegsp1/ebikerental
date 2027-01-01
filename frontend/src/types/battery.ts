@@ -2,6 +2,8 @@ export interface Battery {
   id: string
   brand: string
   name: string
+  number: string
+  type: string
   compatibleModels: string
   dailyPriceKop: number
   valueKop: number
@@ -13,6 +15,8 @@ export interface Battery {
 export interface SaveBatteryPayload {
   brand: string
   name: string
+  number: string
+  type: string
   compatibleModels: string
   dailyPriceKop: number
   valueKop: number

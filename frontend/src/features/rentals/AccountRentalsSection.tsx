@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { rentalsApi } from '../../api/rentals'
 import { formatRubles } from '../bikes/bikeDisplay'
+import { formatBatteryLabel } from '../batteries/batteryDisplay'
 import { RentalPaymentPanel } from './RentalPaymentPanel'
 import {
   dealStatusLabel,
@@ -95,9 +96,7 @@ export function AccountRentalsSection() {
             {deal.batteries.length > 0 && (
               <span className="muted">
                 Аккумуляторы:{' '}
-                {deal.batteries
-                  .map((battery) => `${battery.brand} ${battery.model}`)
-                  .join(', ')}
+                {deal.batteries.map(formatBatteryLabel).join(', ')}
               </span>
             )}
             <span className="muted">

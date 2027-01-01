@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { formatRubles } from '../bikes/bikeDisplay'
+import { formatBatteryLabel } from '../batteries/batteryDisplay'
 import { useShopInfo } from '../shop/useShopInfo'
 import {
   formatDateOnly,
@@ -90,9 +91,7 @@ export function RentalPaymentPanel({
         {deal.batteries.length > 0 && (
           <p className="muted">
             Аккумуляторы:{' '}
-            {deal.batteries
-              .map((battery) => `${battery.brand} ${battery.model}`)
-              .join(', ')}
+            {deal.batteries.map(formatBatteryLabel).join(', ')}
           </p>
         )}
         <p className="muted">
